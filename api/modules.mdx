@@ -1,0 +1,323 @@
+---
+title: "Module API: List, Install, and Remove App Modules"
+sidebarTitle: "Modules"
+description: "Reference for Space Agent module endpoints: listing installed modules, installing from Git, removing modules, reading module info, and loading HTML or JS extensions."
+---
+
+Modules are the primary extension mechanism in Space Agent. Each module lives at a logical path of the form `mod/<author>/<repo>/` within one of the app layers. The module API lets you discover, install, and remove modules, and lets the frontend resolve HTML and JavaScript extension anchor points. All module endpoints delegate to `server/lib/customware/module_manage.js`.
+
+## Module Namespace and Layer Resolution
+
+Module paths follow the `mod/<author>/<repo>/...` convention. The server resolves module requests through layered inheritance — L0 (firmware) → L1 (group) → L2 (user) — so a user-layer module at `L2/alice/mod/alice/my-tool/` overrides a matching L1 or L0 module with the same `mod/` path.
+
+Pass `maxLayer` in any request to cap resolution. For example, the admin agent shell passes `maxLayer: 0` to discover only L0 firmware modules without letting user customware shadow them.
+
+| Layer | Path prefix | Can be written by |
+|---|---|---|
+| L0 | `L0/_all/mod/` | System / deployment |
+| L1 | `L1/<group-id>/mod/` | Group admin |
+| L2 | `L2/<username>/mod/` | That user |
+
+<Note>
+When `USER_FOLDER_SIZE_LIMIT_BYTES` is positive, `module_install` clones the repo into a system temp directory first, measures its size, and quota-checks it before moving it into `L2/<user>/mod/`. Installs that would exceed the quota return `413`.
+</Note>
+
+---
+
+## GET /api/module_list
+
+Lists installed modules visible to the authenticated user. Request parameters are sent as query params. Reads from shared `file_index` shards — typically only the readable L1 roots plus the caller's demand-loaded L2 shard — instead of scanning the full app index.
+
+### Request (query params)
+
+<ParamField query="area" type="string">
+  Filter by module surface area. Accepted values include `l1`, `l2_self`, `l2_user`, and `l2_users`. Cross-user or aggregated user-layer listings require admin privileges.
+</ParamField>
+
+<ParamField query="ownerId" type="string">
+  Filter by owner username (also accepted as `owner_id` or `username`).
+</ParamField>
+
+<ParamField query="search" type="string">
+  Free-text search string to narrow results by module name or description.
+</ParamField>
+
+### Response
+
+<ResponseField name="modules" type="array">
+  List of installed module records.
+  <Expandable title="Module record fields">
+    <ResponseField name="path" type="string">Logical module path, e.g. `L2/alice/mod/alice/my-tool/`.</ResponseField>
+    <ResponseField name="name" type="string">Module name derived from the `mod/<author>/<repo>` path segment.</ResponseField>
+    <ResponseField name="area" type="string">Layer area: `l0`, `l1`, `l2_self`, or `l2_user`.</ResponseField>
+    <ResponseField name="ownerId" type="string">Username or group ID that owns this module.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -b "space_session=<token>" \
+  "https://your-space-agent.example/api/module_list?area=l2_self"
+```
+
+```json
+{
+  "modules": [
+    {
+      "path": "L2/alice/mod/alice/my-tool/",
+      "name": "alice/my-tool",
+      "area": "l2_self",
+      "ownerId": "alice"
+    }
+  ]
+}
+```
+
+---
+
+## POST /api/module_install
+
+Installs a module from a public or authenticated Git repository into the target layer path. The server clones the repo, publishes the changed logical paths through the shared mutation flow so all workers see the new module state, and returns both the install result and the post-install module info.
+
+### Request
+
+<ParamField body="path" type="string" required>
+  Target logical path for the module, e.g. `~/mod/alice/my-tool/` or `L2/alice/mod/alice/my-tool/`.
+</ParamField>
+
+<ParamField body="repoUrl" type="string" required>
+  Git repository URL to clone. Also accepted as `repo_url` or `repositoryUrl`.
+</ParamField>
+
+<ParamField body="commit" type="string">
+  Pin the install to a specific commit hash.
+</ParamField>
+
+<ParamField body="tag" type="string">
+  Pin the install to a specific Git tag.
+</ParamField>
+
+<ParamField body="token" type="string">
+  Optional authentication token for private repositories.
+</ParamField>
+
+<ParamField body="maxLayer" type="number">
+  Cap the layer for the post-install `module_info` read. Does not affect the install target itself.
+</ParamField>
+
+### Response
+
+<ResponseField name="requestPath" type="string">The logical path as supplied in the request.</ResponseField>
+<ResponseField name="action" type="string">Always `"installed"`.</ResponseField>
+<ResponseField name="module" type="object">
+  Post-install module info snapshot (same shape as `module_info`).
+  <Expandable title="Module info fields">
+    <ResponseField name="path" type="string">Resolved logical module path.</ResponseField>
+    <ResponseField name="name" type="string">Module name.</ResponseField>
+    <ResponseField name="ownerId" type="string">Owning user or group.</ResponseField>
+    <ResponseField name="area" type="string">Layer area.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<CodeGroup>
+```json Request
+{
+  "path": "~/mod/alice/notes-panel/",
+  "repoUrl": "https://github.com/alice/notes-panel.git",
+  "tag": "v1.2.0"
+}
+```
+
+```json Response
+{
+  "requestPath": "~/mod/alice/notes-panel/",
+  "action": "installed",
+  "module": {
+    "path": "L2/alice/mod/alice/notes-panel/",
+    "name": "alice/notes-panel",
+    "ownerId": "alice",
+    "area": "l2_self"
+  }
+}
+```
+</CodeGroup>
+
+---
+
+## POST /api/module_remove
+
+Removes an installed module by deleting its directory from the app tree. Returns the post-remove `module_info` so the caller can confirm the layer state after deletion.
+
+### Request
+
+<ParamField body="path" type="string" required>
+  Logical module path to remove, e.g. `~/mod/alice/my-tool/`.
+</ParamField>
+
+<ParamField body="maxLayer" type="number">
+  Cap the layer for the post-remove `module_info` read.
+</ParamField>
+
+### Response
+
+<ResponseField name="action" type="string">Always `"deleted"`.</ResponseField>
+<ResponseField name="path" type="string">Resolved path that was deleted.</ResponseField>
+<ResponseField name="requestPath" type="string">The path as supplied in the request.</ResponseField>
+<ResponseField name="module" type="object">
+  Post-remove module info (reflects whether a lower-layer module is now visible).
+</ResponseField>
+
+<CodeGroup>
+```json Request
+{ "path": "~/mod/alice/notes-panel/" }
+```
+
+```json Response
+{
+  "action": "deleted",
+  "path": "L2/alice/mod/alice/notes-panel/",
+  "requestPath": "~/mod/alice/notes-panel/",
+  "module": { "path": null, "name": "alice/notes-panel", "ownerId": null, "area": null }
+}
+```
+</CodeGroup>
+
+---
+
+## GET /api/module_info
+
+Returns resolved metadata for a specific module path. Pass query params directly. Uses shared-state shards for the lookup.
+
+### Request (query params)
+
+<ParamField query="path" type="string" required>
+  Logical module path. Also accepted as `modulePath` or `module_path`.
+</ParamField>
+
+<ParamField query="maxLayer" type="number">
+  Cap the layer for resolution.
+</ParamField>
+
+<ParamField query="ownerId" type="string">
+  Scope the lookup to a specific user or group owner. Also accepted as `owner_id` or `username`.
+</ParamField>
+
+<ParamField query="includeOtherUsers" type="boolean" default="false">
+  Include module state for other users in the response (admin only). Also accepted as `include_other_users`.
+</ParamField>
+
+### Response
+
+<ResponseField name="path" type="string">Resolved logical module path, or `null` if not installed at any readable layer.</ResponseField>
+<ResponseField name="name" type="string">Module name segment.</ResponseField>
+<ResponseField name="ownerId" type="string">Owner username or group ID.</ResponseField>
+<ResponseField name="area" type="string">Layer area where the module was found.</ResponseField>
+
+```bash
+curl -b "space_session=<token>" \
+  "https://your-space-agent.example/api/module_info?path=mod/alice/my-tool/"
+```
+
+```json
+{
+  "path": "L2/alice/mod/alice/my-tool/",
+  "name": "alice/my-tool",
+  "ownerId": "alice",
+  "area": "l2_self"
+}
+```
+
+---
+
+## POST /api/extensions_load
+
+Resolves module-owned `ext/...` files through the layered override system. The frontend uses this endpoint to load HTML and JavaScript extension anchor points — for example, `ext/html/sidebar` or `ext/js/hooks`. Accepts both single-group and multi-group request formats.
+
+### Request — single group
+
+<ParamField body="extension_point" type="string">
+  Base extension anchor path, e.g. `ext/html/sidebar`.
+</ParamField>
+
+<ParamField body="filters" type="array">
+  Optional array of filter strings to narrow within the extension point. Defaults to `["*"]`.
+</ParamField>
+
+<ParamField body="patterns" type="array">
+  Explicit array of full extension path patterns. Takes precedence over `extension_point` + `filters`.
+</ParamField>
+
+<ParamField body="maxLayer" type="number">
+  Cap resolution to a specific layer.
+</ParamField>
+
+### Request — grouped batch
+
+<ParamField body="requests" type="array">
+  Array of extension request groups for batched lookups.
+  <Expandable title="Group fields">
+    <ParamField body="requests[].patterns" type="array" required>Array of extension path patterns for this group.</ParamField>
+  </Expandable>
+</ParamField>
+
+### Response — single group
+
+<ResponseField name="extensions" type="array">
+  Resolved extension paths as strings.
+</ResponseField>
+
+### Response — grouped batch
+
+<ResponseField name="results" type="array">
+  One result per input request group, in the same order.
+  <Expandable title="Result group fields">
+    <ResponseField name="patterns" type="array">Normalized input patterns for this group.</ResponseField>
+    <ResponseField name="extensions" type="array">Resolved extension paths.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<CodeGroup>
+```json Request — single
+{
+  "extension_point": "ext/html/sidebar",
+  "filters": ["*"]
+}
+```
+
+```json Response — single
+{
+  "extensions": [
+    "L0/_all/mod/_core/framework/ext/html/sidebar/main.html"
+  ]
+}
+```
+</CodeGroup>
+
+<CodeGroup>
+```json Request — grouped batch
+{
+  "requests": [
+    { "patterns": ["ext/html/sidebar/*"] },
+    { "patterns": ["ext/js/hooks/*"] }
+  ]
+}
+```
+
+```json Response — grouped batch
+{
+  "results": [
+    {
+      "patterns": ["ext/html/sidebar/*"],
+      "extensions": ["L0/_all/mod/_core/framework/ext/html/sidebar/main.html"]
+    },
+    {
+      "patterns": ["ext/js/hooks/*"],
+      "extensions": ["L2/alice/mod/alice/my-tool/ext/js/hooks/init.js"]
+    }
+  ]
+}
+```
+</CodeGroup>
+
+<Tip>
+For metadata-only discovery (such as dashboard panel manifests) that only needs readable logical file paths, prefer `file_paths` + `file_read` instead of routing through `extensions_load`. The `extensions_load` endpoint is optimised for HTML and JS anchor resolution.
+</Tip>

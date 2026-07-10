@@ -1,0 +1,519 @@
+---
+title: "space.* Browser Runtime API Reference"
+sidebarTitle: "Browser API"
+description: "Complete reference for the globalThis.space runtime installed by initFw.js, covering API helpers, utilities, browser control, and cross-feature namespaces."
+---
+
+Every framework-backed page in Space Agent boots through `/mod/_core/framework/js/initFw.js`, which calls `initializeRuntime()` and publishes a shared runtime on `globalThis.space`. This object is the stable contract between modules — it provides authenticated backend calls, per-user encryption, browser-window control, Markdown and YAML utilities, and cross-feature namespaces. The runtime is **window-local** and must never be published into `parent`, `top`, or sibling frames.
+
+<Warning>
+`globalThis.space` is scoped to the current window only. Do not assign it to `window.parent`, `window.top`, or any cross-frame reference.
+</Warning>
+
+---
+
+## `space.api` — Backend API Helpers
+
+`space.api` is the canonical frontend client for authenticated backend calls. Same-tick `fileRead` calls are automatically coalesced into one `/api/file_read` request and re-sliced back to each caller. Identical in-flight `extensions_load`, `file_read`, `file_info`, `file_list`, `file_paths`, and `user_self_info` requests are deduplicated by request shape.
+
+### Identity
+
+<ResponseField name="space.api.userSelfInfo()" type="Promise<SpaceUserSelfInfo>">
+  Returns the current authenticated user's identity snapshot.
+
+  <Expandable title="Return shape">
+    <ResponseField name="username" type="string">
+      Authenticated username.
+    </ResponseField>
+    <ResponseField name="fullName" type="string">
+      Display name from `~/user.yaml`.
+    </ResponseField>
+    <ResponseField name="groups" type="string[]">
+      All groups the user belongs to, including `_admin` when applicable.
+    </ResponseField>
+    <ResponseField name="managedGroups" type="string[]">
+      Groups the user can write to as a manager.
+    </ResponseField>
+    <ResponseField name="sessionId" type="string">
+      Backend-generated session identifier, used to bind `userCrypto` cache to the active login.
+    </ResponseField>
+    <ResponseField name="userCryptoKeyId" type="string">
+      Identifier for the current user crypto key record.
+    </ResponseField>
+    <ResponseField name="userCryptoState" type="string">
+      Current user crypto state reported by the backend.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```js
+const { username, groups, managedGroups } = await space.api.userSelfInfo();
+const isAdmin = groups.includes('_admin');
+const writableGroups = managedGroups;
+```
+
+### File Operations
+
+<ResponseField name="space.api.fileRead(path)" type="Promise<SpaceFileApiResult>">
+  Read one file by logical path. Accepts a plain string, an object `{ path, encoding? }`, or a batch form `{ files: [...] }`. Same-tick calls coalesce automatically.
+
+  ```js
+  // Single file
+  const { content } = await space.api.fileRead('~/user.yaml');
+
+  // With encoding
+  const { content } = await space.api.fileRead({ path: '~/conf/personality.system.include.md', encoding: 'utf8' });
+
+  // Batch
+  const { files } = await space.api.fileRead({ files: ['~/user.yaml', '~/conf/personality.system.include.md'] });
+  ```
+</ResponseField>
+
+<ResponseField name="space.api.fileList(pathOrOptions, recursive?)" type="Promise<SpaceFileApiResult>">
+  List files at a logical path. The options object supports filtering by access level.
+
+  <Expandable title="Options">
+    <ParamField query="access" type="string">
+      `"write"` — return only paths the current user can write.
+    </ParamField>
+    <ParamField query="writableOnly" type="boolean">
+      Equivalent shorthand for `access: "write"`.
+    </ParamField>
+    <ParamField query="gitRepositories" type="boolean">
+      Return writable owner roots (e.g. `L1/<group>/`, `L2/<user>/`) for the Time Travel repository picker. Never returns `.git` metadata paths.
+    </ParamField>
+  </Expandable>
+
+  ```js
+  // List user files
+  const result = await space.api.fileList('~/', true);
+
+  // Writable roots only
+  const result = await space.api.fileList({ path: '~/', writableOnly: true });
+
+  // Git history repos for picker
+  const result = await space.api.fileList({ gitRepositories: true, access: 'write' });
+  ```
+</ResponseField>
+
+<ResponseField name="space.api.folderDownloadUrl(pathOrOptions)" type="string">
+  Returns a same-origin attachment URL for a permission-checked ZIP download of a folder. Use this instead of fetching the archive blob into browser memory.
+
+  ```js
+  const url = space.api.folderDownloadUrl('~/my-folder');
+  window.open(url);
+  ```
+</ResponseField>
+
+### Git History Helpers
+
+These helpers are available when `CUSTOMWARE_GIT_HISTORY=true` (the default). They wrap the server-owned writable-layer history endpoints.
+
+<ResponseField name="space.api.gitHistoryList(pathOrOptions?, limit?)" type="Promise<SpaceGitHistoryListResult>">
+  Paginated commit listing for a writable owner root.
+
+  <Expandable title="Options">
+    <ParamField query="path" type="string">
+      Logical owner root, e.g. `~/` or `L1/mygroup/`.
+    </ParamField>
+    <ParamField query="limit" type="number">
+      Page size.
+    </ParamField>
+    <ParamField query="offset" type="number">
+      Page offset for pagination.
+    </ParamField>
+    <ParamField query="fileFilter" type="string">
+      Filter commits to those touching a specific file path or filename substring.
+    </ParamField>
+  </Expandable>
+
+  <Expandable title="Return shape">
+    <ResponseField name="commits" type="SpaceGitHistoryCommit[]">
+      Array of commit records, each with `hash`, `shortHash`, `message`, `timestamp`, `changedFiles`, and `files`.
+    </ResponseField>
+    <ResponseField name="currentHash" type="string">
+      The hash of the current HEAD commit — use this to distinguish the current point from forward-travel refs.
+    </ResponseField>
+    <ResponseField name="hasMore" type="boolean">
+      Whether more pages are available.
+    </ResponseField>
+    <ResponseField name="total" type="number | null">
+      Total commit count, or `null` when unavailable for filtered pages.
+    </ResponseField>
+    <ResponseField name="enabled" type="boolean">
+      Whether git history is enabled for this repository.
+    </ResponseField>
+    <ResponseField name="backend" type="string">
+      The git backend in use (`native`, `isomorphic`, etc.).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="space.api.gitHistoryDiff(...)" type="Promise<SpaceGitHistoryDiffResult>">
+  File diff for a specific commit.
+
+  ```js
+  const { patch, file } = await space.api.gitHistoryDiff({
+    path: '~/',
+    hash: 'abc1234',
+    filePath: 'conf/personality.system.include.md'
+  });
+  ```
+</ResponseField>
+
+<ResponseField name="space.api.gitHistoryPreview(...)" type="Promise<SpaceGitHistoryPreviewResult>">
+  Preview affected files before a travel or revert operation, with an optional per-file patch.
+
+  <Expandable title="Options">
+    <ParamField query="operation" type='"travel" | "revert"'>
+      The operation to preview.
+    </ParamField>
+    <ParamField query="path" type="string">
+      Owner root path.
+    </ParamField>
+    <ParamField query="hash" type="string">
+      Commit hash to travel to or revert.
+    </ParamField>
+    <ParamField query="filePath" type="string">
+      Optional — request a per-file patch for this specific path.
+    </ParamField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="space.api.gitHistoryRollback(...)" type="Promise<SpaceGitHistoryMutationResult>">
+  Move HEAD to a past commit. Preserves newer commits in backend-owned refs so forward-travel still works.
+
+  ```js
+  const result = await space.api.gitHistoryRollback({ path: '~/', hash: 'abc1234' });
+  ```
+</ResponseField>
+
+<ResponseField name="space.api.gitHistoryRevert(...)" type="Promise<SpaceGitHistoryMutationResult>">
+  Create a new commit that undoes a past commit without resetting HEAD.
+
+  ```js
+  const result = await space.api.gitHistoryRevert({ path: '~/', hash: 'abc1234' });
+  ```
+</ResponseField>
+
+---
+
+## `space.utils` — Utilities
+
+### Markdown
+
+<ResponseField name="space.utils.markdown.render(text, target)" type="void">
+  Renders Markdown text into a DOM element, replacing the target's contents with a `.markdown` root.
+
+  ```js
+  const container = document.querySelector('#preview');
+  space.utils.markdown.render(markdownText, container);
+  ```
+</ResponseField>
+
+<ResponseField name="space.utils.markdown.parseDocument(text)" type="{ frontmatter, body }">
+  Parses Markdown frontmatter and returns the separated `frontmatter` object and `body` string.
+</ResponseField>
+
+### User Crypto
+
+`space.utils.userCrypto` provides session-scoped encryption for browser-owned secrets (API keys, personal settings, etc.). It restores the unlocked key from per-tab `sessionStorage` first, then from an encrypted `localStorage` blob via `/api/user_crypto_session_key`. In `SINGLE_USER_APP=true` mode, all operations short-circuit to plaintext pass-through.
+
+<ResponseField name="space.utils.userCrypto.encryptText(plaintext)" type="Promise<string>">
+  Encrypts a string. Returns a `userCrypto:`-prefixed ciphertext string.
+</ResponseField>
+
+<ResponseField name="space.utils.userCrypto.decryptText(ciphertext)" type="Promise<string>">
+  Decrypts a `userCrypto:`-prefixed ciphertext string back to plaintext.
+</ResponseField>
+
+<ResponseField name="space.utils.userCrypto.encryptBytes(buffer)" type="Promise<ArrayBuffer>">
+  Encrypts a binary buffer.
+</ResponseField>
+
+<ResponseField name="space.utils.userCrypto.decryptBytes(buffer)" type="Promise<ArrayBuffer>">
+  Decrypts an encrypted binary buffer.
+</ResponseField>
+
+<ResponseField name="space.utils.userCrypto.status()" type="object">
+  Returns the current encryption status — whether the browser key is unlocked, locked, or unavailable.
+</ResponseField>
+
+<ResponseField name="space.utils.userCrypto.clearSession()" type="void">
+  Clears the in-tab `sessionStorage` key and the `localStorage` encrypted blob together. Called on logout or when the local blob cannot be decrypted for the current session.
+</ResponseField>
+
+```js
+// Encrypt an API key before storing it
+const encrypted = await space.utils.userCrypto.encryptText(apiKey);
+await space.api.fileWrite('~/conf/settings.yaml', `api_key: "${encrypted}"`);
+
+// Decrypt on load
+const decrypted = await space.utils.userCrypto.decryptText(encryptedValue);
+```
+
+<Note>
+In `SINGLE_USER_APP=true`, `encryptText` and `decryptText` are pass-throughs. Legacy `userCrypto:`-prefixed values stored from a multi-user session will surface as locked placeholders until the user replaces them.
+</Note>
+
+### YAML
+
+<ResponseField name="space.utils.yaml.parse(text)" type="object">
+  Parses a YAML string using the project-owned `yaml-lite.js` utility, which the server also imports directly for consistent behavior.
+</ResponseField>
+
+<ResponseField name="space.utils.yaml.stringify(obj)" type="string">
+  Serializes a JavaScript object to YAML. Supports nested maps, lists, block scalars, and standard YAML quoting.
+</ResponseField>
+
+```js
+const data = space.utils.yaml.parse(fileContent);
+data.full_name = 'Alice';
+await space.api.fileWrite('~/user.yaml', space.utils.yaml.stringify(data));
+```
+
+---
+
+## `space.browser` — Web Browsing Runtime
+
+`space.browser` controls all registered browser surfaces: popup windows opened via the Browser menu action, and inline `<x-browser src="...">` elements in widgets or other app DOM. The public API uses numeric IDs (`1`, `2`, …) even though the internal store tracks them as `browser-1`, `browser-2`, etc. Popup windows persist their URL, size, position, minimized state, and stacking data across page reloads.
+
+<Warning>
+Browser-control helpers (`click`, `type`, `dom`, etc.) require the packaged desktop runtime. In plain browser sessions they return a structured warning instead of attempting partial behavior.
+</Warning>
+
+### Discovery and Management
+
+```js
+space.browser.ids()        // → number[] of open browser IDs
+space.browser.list()       // → SpaceBrowserWindowState[] for all open browsers
+space.browser.count()      // → number of open browsers
+space.browser.has(1)       // → boolean
+
+await space.browser.open({ url: 'https://example.com' })   // open a new popup
+await space.browser.create({ url: 'https://example.com' }) // alias for open
+await space.browser.close(1)     // close one browser
+await space.browser.closeAll()   // close all browsers
+
+await space.browser.state(1)     // → SpaceBrowserWindowState (settled snapshot)
+await space.browser.focus(1)     // bring to front
+```
+
+<Tip>
+`open(...)` and `create(...)` translate bare hostnames like `novinky.cz` or `localhost:3000` into browser-like URLs — `https://` for ordinary domains, `http://` for localhost and IP targets.
+</Tip>
+
+### Navigation
+
+```js
+await space.browser.navigate(1, 'https://example.com/page')
+await space.browser.back(1)
+await space.browser.forward(1)
+await space.browser.reload(1)
+```
+
+Navigation helpers wait for an observed browser-side navigation or loading transition before returning the settled snapshot. Stale old-guest bridge reads are blocked during that handoff.
+
+### Content Inspection
+
+<ResponseField name="space.browser.content(id, selector?)" type="Promise<SpaceBrowserCaptureResult>">
+  Returns a human-readable typed-ref snapshot of the page. Non-visible content (`hidden`, `aria-hidden`, `display:none`, `visibility:hidden`, `opacity:0`, etc.) is omitted. Output uses compact typed-ref boxes:
+
+  ```
+  [button 5] Submit
+  [input text 12] Search placeholder=Query value=ethereum
+  [checked checkbox 7] Email updates
+  [disabled muted button 18] Continue
+  [link 22] Documentation
+  [image 9] Hero image
+  ```
+</ResponseField>
+
+<ResponseField name="space.browser.dom(id, selector?)" type="Promise<SpaceBrowserCaptureResult>">
+  Raw DOM snapshot for debugging. Both `content` and `dom` accept either `selector` or `selectors` (array) for scoped reads.
+</ResponseField>
+
+<ResponseField name="space.browser.detail(id, ref)" type="Promise<SpaceBrowserDetailResult>">
+  Richer state metadata for a single referenced node — the preferred low-token path for inspecting one destination or DOM target before acting on it.
+
+  ```js
+  const info = await space.browser.detail(1, 12);
+  // info.state.disabled, info.state.checked, info.descriptorTags, etc.
+  ```
+</ResponseField>
+
+### Reference-Targeted Actions
+
+All ref-targeted actions return `{ action, state }` where `action` carries visible-effect flags.
+
+<ResponseField name="action status flags" type="SpaceBrowserActionStatus">
+  <Expandable title="Effect flags">
+    <ResponseField name="reacted" type="boolean">The element reacted to the action.</ResponseField>
+    <ResponseField name="noObservedEffect" type="boolean">No visible change was detected.</ResponseField>
+    <ResponseField name="validationTextAdded" type="boolean">A validation message appeared.</ResponseField>
+    <ResponseField name="domChanged" type="boolean">DOM structure changed after the action.</ResponseField>
+    <ResponseField name="navigated" type="boolean">A page navigation was triggered.</ResponseField>
+    <ResponseField name="valueChanged" type="boolean">An input value changed.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+```js
+// Click a button by ref number from content()
+const { action, state } = await space.browser.click(1, 5);
+
+// Type into an input
+const { action, state } = await space.browser.type(1, 12, 'search query');
+
+// Submit a form
+const { action, state } = await space.browser.submit(1, 12);
+
+// Type and submit in one step
+const { action, state } = await space.browser.typeSubmit(1, 12, 'search query');
+
+// Scroll to an element
+const { action, state } = await space.browser.scroll(1, 22);
+```
+
+### Raw Bridge and Evaluate
+
+<ResponseField name="space.browser.send(id, type, payload)" type="Promise<any>">
+  Send a raw bridge message to the in-page runtime. Use for custom extensions or advanced cases.
+</ResponseField>
+
+<ResponseField name="space.browser.evaluate(id, script)" type="Promise<any>">
+  Last-resort escape hatch — executes JavaScript inside the browser page and returns the result. Use only when no ref-targeted action covers the need.
+
+  ```js
+  const title = await space.browser.evaluate(1, 'document.title');
+  ```
+</ResponseField>
+
+### Diagnostics
+
+```js
+space.browser.setLogLevel('debug')   // 'debug' | 'info' | 'warn' | 'error' | 'silent'
+```
+
+The default log level is `error`. Raising it adds browser-bridge diagnostic noise to the console without affecting production behavior.
+
+---
+
+## Other Runtime Namespaces
+
+### `space.config`
+
+Frontend-exposed runtime parameters injected by the server into `<meta name="space-config">` tags. Read with `space.config.<paramName>`. Only parameters explicitly marked `frontend_exposed` in the server runtime are available here.
+
+### `space.fw`
+
+<ResponseField name="space.fw.createStore(name, model)" type="AlpineStore">
+  Registers an Alpine store with `init()`, `mount(refs)`, and `unmount()` lifecycle hooks.
+
+  ```js
+  space.fw.createStore('myFeature', {
+    count: 0,
+    init() { /* one-time setup */ },
+    mount(refs) { /* DOM refs available */ },
+    unmount() { /* cleanup */ }
+  });
+  ```
+</ResponseField>
+
+### `space.proxy` and `space.fetchExternal`
+
+<ResponseField name="space.proxy.buildUrl(url)" type="string">
+  Returns a same-origin proxied URL string. Use sparingly — prefer direct `fetch()` or `space.fetchExternal()` first.
+</ResponseField>
+
+<ResponseField name="space.fetchExternal(url)" type="Promise<Response>">
+  Cross-origin fetch with automatic proxy fallback. If a direct request fails and the `/api/proxy` retry succeeds, the runtime caches that origin in memory and routes future requests for it through the backend immediately. Never hardcode third-party CORS proxy services.
+</ResponseField>
+
+### `space.download`
+
+File download helpers. Use for triggering browser-native downloads of content already in memory.
+
+### `space.router`
+
+Hash router helpers for the authenticated app. Available on routed pages as both `space.router` and Alpine `$router`.
+
+```js
+space.router.go('/agent');
+space.router.go('/author/repo/custom-page');
+```
+
+### `space.onscreenAgent`
+
+Controls the floating overlay agent.
+
+```js
+space.onscreenAgent.show();    // display the overlay
+space.onscreenAgent.hide();    // hide the overlay
+space.onscreenAgent.submit('Tell me about this page');  // submit a prompt
+```
+
+### `space.current` and `space.spaces`
+
+`space.current` exposes the active space's widgets and metadata for widget authoring. `space.spaces` provides persisted space CRUD, widget upsert/patch/remove, layout helpers, and space duplication.
+
+```js
+// List widgets in the current space
+space.current.listWidgets();
+
+// Read a widget's source
+const source = await space.current.readWidget('my-widget');
+
+// Create a new space
+const space_ = await space.spaces.createSpace({ title: 'New Space', icon: '🚀' });
+```
+
+### `space.chat`
+
+The current prepared chat context, published by agent surfaces during an active turn.
+
+<ResponseField name="space.chat.promptItems" type="SpaceChatPromptItem[]">
+  Metadata list for all prompt contributors in the current turn: system prompt blocks, transient sections, history messages, and trimmed items.
+</ResponseField>
+
+<ResponseField name="space.chat.readLongMessage(options)" type="string">
+  Read a trimmed prompt contributor by its `id`. Accepts `{ id, from?, to? }` for range-limited reads.
+</ResponseField>
+
+<ResponseField name="space.chat.transient" type="SpaceChatTransient">
+  Mutable registry for non-persisted transient context blocks. Use `set(key, section)`, `upsert(key, section)`, `get(key)`, `list()`, `delete(key)`, and `clear()`.
+</ResponseField>
+
+### `space.visual`
+
+Small shared UI helpers exposed by `_core/visual` modules.
+
+```js
+// Open the shared icon and color picker
+space.visual.openIconColorSelector({
+  icon: currentIcon,
+  color: currentColor,
+  onSelect: ({ icon, color }) => { /* update */ }
+});
+```
+
+### `space.skills`
+
+<ResponseField name="space.skills.load(skillId)" type="Promise<void>">
+  Load a skill by its ID into the current agent session's context.
+
+  ```js
+  await space.skills.load('development/modules-routing');
+  ```
+</ResponseField>
+
+### `space.extend`
+
+<ResponseField name="space.extend(importMeta, fn)" type="WrappedFunction">
+  Wraps a function to expose `/start` and `/end` JS extension hook points. The wrapped function becomes async. Use from module entry points, not from feature components.
+
+  ```js
+  export const initialize = space.extend(import.meta, async function initialize() {
+    // core boot logic
+  });
+  ```
+</ResponseField>

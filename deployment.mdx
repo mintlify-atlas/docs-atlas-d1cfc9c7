@@ -1,0 +1,262 @@
+---
+title: "Deploy Space Agent: Desktop, Server, and Production Modes"
+sidebarTitle: "Deployment"
+description: "Three ways to run Space Agent: a no-terminal desktop app, a personal Node.js server, and a zero-downtime production supervisor for shared team deployments."
+---
+
+Space Agent ships three distinct deployment modes to cover every scale of use — from a personal no-setup desktop app to a production supervisor that handles zero-downtime updates for a shared team server. Choose the mode that matches your environment, then graduate to a more capable one as your needs grow. All three modes run the same browser-first runtime; only the hosting wrapper changes.
+
+<Note>
+  Runtime parameters can be supplied in three ways, applied in this precedence order: **(1) launch-time arguments** (e.g. `node space serve PORT=8080`), **(2) stored `.env` values** written by `node space set KEY=VALUE`, then **(3) process environment variables**, and finally **(4) schema defaults** from `commands/params.yaml`. Use `node space set` to persist a value permanently so you do not have to repeat it on every start. Use launch-time arguments for one-off or deployment-specific overrides without touching the stored config.
+</Note>
+
+<Tabs>
+  <Tab title="Desktop App">
+
+## Desktop App
+
+The desktop app is the fastest way to get Space Agent running. It bundles the Node.js server, the browser frontend, and the Electron host into a single downloadable application. No terminal, no Node.js installation, and no configuration are required — open it and it works.
+
+### Download
+
+Grab the latest release for your platform from the [GitHub Releases page](https://github.com/agent0ai/space-agent/releases/latest):
+
+| Platform | Format |
+|---|---|
+| macOS | `.dmg` or `.zip` |
+| Windows | `.exe` installer (NSIS) |
+| Linux | `.AppImage` |
+
+Both x64 and arm64 builds are available for all platforms.
+
+### How It Works
+
+When launched, the desktop app starts the Space Agent server on a free loopback port assigned by the OS (`PORT=0`), then loads the resolved runtime URL in an Electron browser window. The entire stack — server and UI — runs as one local process. There is no network exposure by default.
+
+<Tip>
+  The desktop app is ideal for personal, offline, or air-gapped use. Because it runs on a loopback port selected at startup, no firewall rules are needed.
+</Tip>
+
+### Limitations
+
+The desktop app does not support `node space supervise` zero-downtime updates — to update, download and install the new release from GitHub Releases. Writable `L1` and `L2` customware is stored inside the app's user-data directory. Use the personal server mode if you need `CUSTOMWARE_PATH` control over where that state lives.
+
+  </Tab>
+  <Tab title="Personal Server">
+
+## Personal Server
+
+Running Space Agent as a personal server gives you full control over configuration while keeping setup simple. This mode is suited for individual developers and home-lab setups where you want the server accessible from a browser without the Electron wrapper.
+
+### Starting the Server
+
+<CodeGroup>
+```bash Default (localhost:3000)
+node space serve
+```
+```bash Custom host and port
+node space serve HOST=0.0.0.0 PORT=8080
+```
+</CodeGroup>
+
+The server prints its version and the URL it is listening on at startup:
+
+```text
+space server version 0.36.0
+space server listening at http://localhost:3000
+```
+
+### Single-User Mode
+
+If you are the only person using this server, enable `SINGLE_USER_APP` to skip the login screen entirely. The server runs as an always-authenticated implicit user named `user` with virtual `_admin` access:
+
+<CodeGroup>
+```bash Launch-time single-user mode
+node space serve SINGLE_USER_APP=true
+```
+```bash Persist single-user mode to .env
+node space set SINGLE_USER_APP=true
+node space serve
+```
+</CodeGroup>
+
+<Note>
+  When `SINGLE_USER_APP=true` is set, no user creation step is needed. The implicit `user` principal has full admin access and does not require a password.
+</Note>
+
+### Storing Configuration with `node space set`
+
+Use `node space set` to write a parameter permanently to the project `.env` file so it applies on every future start without needing to be passed on the command line:
+
+<CodeGroup>
+```bash Persist CUSTOMWARE_PATH
+node space set CUSTOMWARE_PATH=/srv/space/customware
+```
+```bash Persist multiple values
+node space set PORT=8080
+node space set SINGLE_USER_APP=true
+```
+```bash Read a stored value
+node space get CUSTOMWARE_PATH
+```
+</CodeGroup>
+
+Setting `CUSTOMWARE_PATH` before creating users or groups is important: the `user` and `group` commands resolve this stored parameter to decide where `L1` and `L2` files belong. If you move `CUSTOMWARE_PATH` after users exist, existing user data will not follow automatically.
+
+### Key Parameters for Personal Server
+
+| Parameter | Default | Description |
+|---|---|---|
+| `HOST` | `0.0.0.0` | Interface the server binds to |
+| `PORT` | `3000` | TCP port to listen on |
+| `SINGLE_USER_APP` | `false` | Skip login, always-authenticated single user |
+| `CUSTOMWARE_PATH` | *(empty)* | Root directory for writable L1 and L2 state |
+| `WORKERS` | `1` | Number of HTTP worker processes |
+
+  </Tab>
+  <Tab title="Production / Team">
+
+## Production and Team Deployment
+
+For shared team servers and production deployments, `node space supervise` wraps the runtime in a zero-downtime supervisor that manages child processes, auto-updates from Git, and survives crashes with bounded restart backoff.
+
+### Prerequisites
+
+`node space supervise` **requires** `CUSTOMWARE_PATH` to be set. This is the stable writable state boundary that persists across source-release swaps during auto-updates. Set it before creating any users or groups:
+
+<CodeGroup>
+```bash Set CUSTOMWARE_PATH before first run
+node space set CUSTOMWARE_PATH=/srv/space/customware
+```
+</CodeGroup>
+
+<Warning>
+  Running `node space supervise` without `CUSTOMWARE_PATH` configured will cause it to exit with an error. The supervisor cannot safely swap releases without a writable state directory that is external to the source checkout.
+</Warning>
+
+### Starting the Supervisor
+
+<CodeGroup>
+```bash Basic production start
+node space supervise HOST=0.0.0.0 PORT=3000 CUSTOMWARE_PATH=/srv/space/customware
+```
+```bash Using stored .env value for CUSTOMWARE_PATH
+node space set CUSTOMWARE_PATH=/srv/space/customware
+node space supervise HOST=0.0.0.0 PORT=3000
+```
+```bash Pin a specific branch
+node space supervise --branch main HOST=0.0.0.0 PORT=3000 CUSTOMWARE_PATH=/srv/space/customware
+```
+```bash Disable auto-updates (crash-restart only)
+node space supervise --auto-update-interval 0 CUSTOMWARE_PATH=/srv/space/customware
+```
+</CodeGroup>
+
+### How Zero-Downtime Updates Work
+
+The supervisor binds the public `HOST` and `PORT` itself and starts real `node space serve` children on private loopback ports (`HOST=127.0.0.1 PORT=0`). HTTP requests and WebSocket upgrade streams are proxied to the active child. During an update:
+
+1. A staged release is cloned into `<projectRoot>/supervisor/releases/<revision>/`
+2. `npm install --omit=optional` runs inside the staged release
+3. A replacement child starts and must print its listening URL and pass `/api/health`
+4. Live traffic drains from the old child; the new child takes over
+5. If the replacement fails health checks it is discarded and retried on the next interval
+
+The OS process title of the supervisor is set to `space-supervise` so it is easy to distinguish from child server processes in system monitoring tools.
+
+### Auto-Update Interval
+
+The supervisor checks the configured Git remote for a newer revision on a timer. The default interval is **300 seconds** (5 minutes). Adjust or disable it with `--auto-update-interval`:
+
+<CodeGroup>
+```bash Default interval (300s)
+node space supervise --auto-update-interval 300 CUSTOMWARE_PATH=/srv/space/customware
+```
+```bash Check every 60 seconds
+node space supervise --auto-update-interval 60 CUSTOMWARE_PATH=/srv/space/customware
+```
+```bash Disable auto-updates entirely
+node space supervise --auto-update-interval 0 CUSTOMWARE_PATH=/srv/space/customware
+```
+</CodeGroup>
+
+<Note>
+  Update intervals are non-overlapping. The next timer is scheduled only after the current update attempt finishes or fails, so a slow network or a large release cannot cause update attempts to pile up.
+</Note>
+
+### Multi-Process HTTP with `WORKERS`
+
+For high-traffic deployments, set `WORKERS` to run multiple HTTP worker processes. The supervisor passes this through to child servers:
+
+<CodeGroup>
+```bash Four HTTP workers
+node space supervise HOST=0.0.0.0 PORT=3000 WORKERS=4 CUSTOMWARE_PATH=/srv/space/customware
+```
+</CodeGroup>
+
+With `WORKERS > 1`, a clustered primary process plus `N` worker processes handle requests. Debounced Git history commits for `L1` and `L2` roots are scheduled only by the primary to keep commit state authoritative.
+
+### Full Supervisor Options
+
+| Option | Default | Description |
+|---|---|---|
+| `--branch <branch>` | current branch | Git branch to track for auto-updates |
+| `--remote-url <url>` | `GIT_URL` or `origin` | Git remote URL for update checks |
+| `--auto-update-interval <seconds>` | `300` | Seconds between update checks; `0` disables |
+| `--startup-timeout <seconds>` | *(built-in default)* | Max time to wait for a child to become healthy |
+| `--drain-idle <seconds>` | *(built-in default)* | Seconds of quiet before draining an old child |
+| `--drain-timeout <seconds>` | *(built-in default)* | Hard drain deadline before forcing child stop |
+| `--restart-backoff <seconds>` | *(built-in default)* | Backoff between crash restarts when no fallback |
+| `--state-dir <path>` | `<projectRoot>/supervisor` | Directory for staged releases and state |
+
+### Setting Up Before First User Creation
+
+When deploying for a team, the recommended order is:
+
+<Steps>
+  <Step title="Set CUSTOMWARE_PATH">
+    ```bash
+    node space set CUSTOMWARE_PATH=/srv/space/customware
+    ```
+    This ensures all subsequent `user` and `group` commands write to the correct writable L1/L2 roots.
+  </Step>
+  <Step title="Create users and groups">
+    ```bash
+    node space user create admin \
+      --password "change-me-now" \
+      --full-name "Admin" \
+      --groups _admin
+    ```
+    Additional users and groups can be created the same way or through the admin UI.
+  </Step>
+  <Step title="Start the supervisor">
+    ```bash
+    node space supervise HOST=0.0.0.0 PORT=3000
+    ```
+    `CUSTOMWARE_PATH` is already stored in `.env` from step 1.
+  </Step>
+</Steps>
+
+  </Tab>
+</Tabs>
+
+---
+
+## Configuration Reference
+
+The full runtime parameter schema is defined in [`commands/params.yaml`](https://github.com/agent0ai/space-agent/blob/main/commands/params.yaml). Key parameters shared across all deployment modes:
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `HOST` | text | `0.0.0.0` | Hostname or interface address the server binds to |
+| `PORT` | number | `3000` | TCP port; `0` lets the OS assign a free port |
+| `WORKERS` | number | `1` | HTTP worker processes for `serve` and `supervise` |
+| `CUSTOMWARE_PATH` | text | *(empty)* | Parent directory for writable L1 and L2 roots |
+| `SINGLE_USER_APP` | boolean | `false` | Always-authenticated single-user mode, no login |
+| `LOGIN_ALLOWED` | boolean | `true` | Enable the public login page and password-login endpoints |
+| `ALLOW_GUEST_USERS` | boolean | `false` | Allow guest-account creation from the login screen |
+| `CUSTOMWARE_GIT_HISTORY` | boolean | `true` | Enable debounced local Git history for L1 and L2 roots |
+
+<Tip>
+  Run `node space help` to see the full command surface and built-in help for each command directly in your terminal.
+</Tip>

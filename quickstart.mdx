@@ -1,47 +1,150 @@
 ---
-title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+title: "Get Started with Space Agent in Under 5 Minutes"
+sidebarTitle: "Quickstart"
+description: "Clone the Space Agent repo, create an admin user, and have a fully working local AI agent server running in your browser in minutes — no prior setup needed."
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
-
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
+Space Agent is a Node.js server with a browser-first frontend — getting it running locally takes just a few commands. You will clone the repository, install dependencies, create an admin user, and start the server. From that point your browser becomes the full agent workspace, ready to build Spaces, Widgets, and Skills alongside you.
 
 ## Prerequisites
 
-Before you begin, you must have:
+Before you begin, make sure you have **Node.js 20 or later** installed. Space Agent requires Node.js `>=20` and uses ES modules throughout the codebase.
 
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
+<CodeGroup>
+```bash Check Node.js version
+node --version
+# Should print v20.x.x or higher
+```
+</CodeGroup>
 
-## Get started
+<Note>
+  If you prefer not to use the terminal at all, the [desktop app](/deployment#desktop-app) bundles everything into a single downloadable application — no Node.js installation or command line required.
+</Note>
+
+## Start the Server
 
 <Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
 
-    ```bash
-    npm install your-package
-    ```
-  </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
+### Clone the repository and install dependencies
 
-    ```bash
-    your-cli init
-    ```
-  </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
+Clone Space Agent from GitHub and run `npm install` to fetch the server's dependencies.
 
-    ```bash
-    your-cli start
-    ```
-  </Step>
+<CodeGroup>
+```bash Clone and install
+git clone https://github.com/agent0ai/space-agent.git
+cd space-agent
+npm install
+```
+</CodeGroup>
+
+The install step is fast — the production dependency tree is intentionally small. You will see a `node_modules/` directory appear once it completes.
+
+### Create an admin user
+
+Before starting the server for the first time you need at least one user. The `node space user create` command writes directly to the filesystem and can assign the user to one or more groups in the same call.
+
+<CodeGroup>
+```bash Create admin user
+node space user create admin \
+  --password "change-me-now" \
+  --full-name "Admin" \
+  --groups _admin
+```
+</CodeGroup>
+
+<Warning>
+  Replace `"change-me-now"` with a strong password before exposing the server to any network. The `_admin` group grants access to the admin shell and all system management commands.
+</Warning>
+
+The `--groups` flag accepts a comma-separated list. Adding `_admin` here creates the predefined admin group and assigns the new user to it in one step. User data is written to the logical `L2` layer and group membership to `L1`.
+
+### Start the server
+
+Run `node space serve` to start the HTTP runtime. The server prints its version and the URL it is listening on:
+
+<CodeGroup>
+```bash Start the server
+node space serve
+```
+```text Expected output
+space server version 0.36.0
+space server listening at http://localhost:3000
+```
+</CodeGroup>
+
+The default port is `3000`. You can override it at launch time with `PORT=<number>`:
+
+<CodeGroup>
+```bash Custom port
+node space serve PORT=8080
+```
+</CodeGroup>
+
+### Open Space Agent in your browser
+
+Navigate to [http://localhost:3000](http://localhost:3000) in any modern browser. You will see the login page. Sign in with the `admin` username and the password you set in step 2.
+
+After signing in you land in the main agent workspace — your first Space. The floating agent overlay is ready to take requests, build widgets, or extend the system with new Skills.
+
 </Steps>
 
-<Tip>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
+## Alternative: Single-User Mode
 
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
+If you are running Space Agent just for yourself on a trusted machine, you can skip user creation entirely by enabling `SINGLE_USER_APP` mode. The server runs as an always-authenticated implicit user named `user` with virtual `_admin` access — no login screen appears.
+
+<CodeGroup>
+```bash Single-user mode (no login required)
+node space serve SINGLE_USER_APP=true
+```
+</CodeGroup>
+
+<Tip>
+  Use `node space set SINGLE_USER_APP=true` to persist this setting to `.env` so you do not need to pass it on every start.
 </Tip>
+
+## Development Mode
+
+If you are making changes to the server or CLI source, `npm run dev` runs the same server with automatic restart on file changes in `space`, `commands/`, and `server/`:
+
+<CodeGroup>
+```bash Development server with auto-reload
+npm run dev
+```
+</CodeGroup>
+
+The watcher keeps the parent process alive between restarts so a single file save is enough to pick up changes. A checked-in VS Code launch entry named `Dev Server (npm run dev)` starts the same watcher and auto-attaches to the spawned child process so breakpoints in `server/` code still bind after each auto-restart.
+
+<Note>
+  `npm run dev` is a source-checkout development tool, not a `node space` CLI command. It is not intended for production use.
+</Note>
+
+## Quick-Reference: All Startup Variants
+
+<CodeGroup>
+```bash Standard multi-user server
+node space serve
+```
+```bash Single-user, no login
+node space serve SINGLE_USER_APP=true
+```
+```bash Custom host and port
+node space serve HOST=0.0.0.0 PORT=8080
+```
+```bash Development server (auto-reload)
+npm run dev
+```
+```bash Production supervisor (zero-downtime)
+node space supervise HOST=0.0.0.0 PORT=3000 CUSTOMWARE_PATH=/srv/space/customware
+```
+</CodeGroup>
+
+## What to Do Next
+
+<CardGroup cols={2}>
+  <Card title="Deployment" icon="cloud-arrow-up" href="/deployment">
+    Learn about desktop app, personal server, and production team modes — including zero-downtime supervision and writable state management.
+  </Card>
+  <Card title="Full CLI Reference" icon="terminal" href="https://github.com/agent0ai/space-agent/blob/main/commands/params.yaml">
+    Browse all runtime parameters — HOST, PORT, WORKERS, CUSTOMWARE_PATH, and more — with types, defaults, and allowed values.
+  </Card>
+</CardGroup>

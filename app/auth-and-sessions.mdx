@@ -1,0 +1,202 @@
+---
+title: "Authentication, Sessions, and User Crypto in Space Agent"
+sidebarTitle: "Auth & Sessions"
+description: "How Space Agent manages cookie-based sessions, per-user auth file layout, userCrypto browser key wrapping, and single-user runtime modes."
+---
+
+Space Agent's authentication layer is file-backed and serverless in the sense that there is no separate auth database. User credentials, active sessions, and browser-owned encryption key records all live as sealed files in the `L2/<username>/meta/` folder of the layered app tree. The backend holds the key material needed to unseal those files — so the files alone are never sufficient for unauthorized access — but the logical storage paths are part of the same customware layer model that governs every other writable file in the system.
+
+## User Storage Layout
+
+Each user's auth-relevant files live under their logical `L2` root:
+
+| Path | Contents |
+|---|---|
+| `L2/<username>/user.yaml` | User metadata: `full_name`, display preferences |
+| `L2/<username>/meta/password.json` | Sealed SCRAM verifier envelope — backend-keyed, not self-sufficient |
+| `L2/<username>/meta/logins.json` | Active session verifier records plus signed metadata including `sessionId` |
+| `L2/<username>/meta/user_crypto.json` | Wrapped browser-owned user master key record |
+| `L2/<username>/mod/` | User-owned module overrides |
+
+<Warning>
+Do not hand-author `meta/password.json`. Only backend helpers that hold the seal key can produce accepted payloads. Editing it by hand will break login for that user.
+</Warning>
+
+On disk these paths resolve to `app/L2/...` by default, or to `CUSTOMWARE_PATH/L2/...` when the `CUSTOMWARE_PATH` environment variable is configured.
+
+### Backend-Only Auth Secrets
+
+The backend auth keys are never stored in the logical app tree:
+
+<CardGroup cols={2}>
+  <Card title="SPACE_AUTH_PASSWORD_SEAL_KEY" icon="key">
+    Seals and unseals SCRAM password verifier envelopes.
+  </Card>
+  <Card title="SPACE_AUTH_SESSION_HMAC_KEY" icon="key">
+    Signs and verifies session records in `meta/logins.json`. Also used to derive the `userCrypto` session wrapping key.
+  </Card>
+  <Card title="SPACE_AUTH_DATA_DIR" icon="folder">
+    Override root for local auth key storage and per-user `userCrypto` server shares.
+  </Card>
+  <Card title="server/data/auth_keys.json" icon="file">
+    Local fallback when `SPACE_AUTH_DATA_DIR` is unset. This file is gitignored.
+  </Card>
+</CardGroup>
+
+`node space supervise` injects these keys into child `serve` processes so CLI-created users and supervised runtime children all share one verifier-sealing key source.
+
+---
+
+## Session Contract
+
+Space Agent issues an `HttpOnly`, `SameSite=Strict` cookie on successful login.
+
+| Property | Value |
+|---|---|
+| Cookie name | `space_session` |
+| `HttpOnly` | Yes — not accessible to JavaScript |
+| `SameSite` | `Strict` |
+| Path | `/` |
+| Max age | 30 days |
+
+The cookie is a bearer token. In multi-user runtime the cookie value also carries the username hint so the backend loads only that user's auth files — older token-only cookies that lack the hint are cleared. The backend stores only a verifier plus signed metadata in `meta/logins.json`, never the plaintext session secret.
+
+Each session record includes a backend-generated `sessionId` that the browser uses to bind its session-scoped `userCrypto` cache to the active login. Unsigned or expired records are rejected; revocation deletes the stored record immediately.
+
+---
+
+## Authentication Modes
+
+<Tabs>
+  <Tab title="Multi-user (default)">
+    Users log in at `/login`. On success the server issues the `space_session` cookie and the browser begins the `userCrypto` unlock flow. The `/logout` route clears the cookie and redirects to `/login`.
+
+    ```
+    /login   → login form → space_session cookie issued
+    /logout  → cookie cleared → redirect to /login
+    ```
+  </Tab>
+  <Tab title="Single-user (SINGLE_USER_APP=true)">
+    Every request resolves to the implicit `user` principal without cookie validation. Permission helpers treat that principal as a virtual `_admin` member. Used by packaged desktop flows.
+
+    ```
+    SINGLE_USER_APP=true
+    ```
+
+    In this mode `space.utils.userCrypto` short-circuits to **plaintext pass-through**. Encryption calls still succeed but return the plaintext value unchanged. Legacy `userCrypto:`-prefixed values stored from a multi-user session appear as locked placeholders until the user replaces them.
+  </Tab>
+  <Tab title="LOGIN_ALLOWED=false">
+    Password-login entry is blocked. The public `/login` shell remains available but swaps the form for a disabled-copy fallback. Existing authenticated sessions still resolve normally from `space_session`. The `login_check` endpoint still reports session state, and guest flows can still complete the background login path.
+  </Tab>
+  <Tab title="Guest users (ALLOW_GUEST_USERS=true)">
+    Guest accounts can be created from the login screen. Guest usernames are randomized with a `guest_` prefix. Periodic cleanup removes expired guest accounts and their entire `L2/<username>/` root.
+  </Tab>
+</Tabs>
+
+---
+
+## userCrypto — Per-User Browser Key
+
+`userCrypto` provides session-scoped encryption for browser-owned secrets such as API keys. The design ensures that neither the server alone (which holds the wrapped key record) nor the client alone (which holds the session-derived wrapping key) can decrypt the user's master key without a successful authenticated session.
+
+### How It Works
+
+<Steps>
+  <Step title="Login">
+    `/api/login` returns the wrapped key record from `meta/user_crypto.json` plus a one-time server share. The browser combines them to reconstruct the master key for this session.
+  </Step>
+  <Step title="Key storage">
+    The unlocked master key lives in per-tab `sessionStorage` (keyed by `username + sessionId`). An encrypted `localStorage` blob is also maintained so a new tab can restore the key without re-running the full login flow.
+  </Step>
+  <Step title="Session key endpoint">
+    `/api/user_crypto_session_key` returns the current session-derived wrapping key by HMACing the live `sessionId` with the backend session secret. The browser uses this key to encrypt/decrypt the `localStorage` blob without storing the wrapping key at rest.
+  </Step>
+  <Step title="Logout / stale session">
+    `space.utils.userCrypto.clearSession()` removes both the `sessionStorage` entry and the `localStorage` blob. Stale blobs (wrong `sessionId`) force an automatic logout.
+  </Step>
+</Steps>
+
+### Security Properties
+
+<Accordion title="What protects the user crypto key?">
+- **Backend compromise (app tree only)** is not enough: `meta/user_crypto.json` does not include the backend-only server share.
+- **Password knowledge alone** is not enough: the browser also needs the backend-only server share released during a successful login.
+- **Admin/CLI password reset** invalidates `user_crypto.json` and deletes the backend server share — it cannot silently rewrap the key.
+- **`meta/user_crypto.json` may include** a backend-sealed server-share envelope for multi-instance recovery, but that envelope is not usable without the backend auth keys.
+- Accounts with a wrapped record but no recoverable server share are treated as `invalidated` (not `missing`) so login does not silently replace a key that may still protect existing ciphertext.
+</Accordion>
+
+### Frontend API
+
+The `userCrypto` surface is exposed at `space.utils.userCrypto`:
+
+```js
+// Encrypt a sensitive value before writing to a file
+const ciphertext = await space.utils.userCrypto.encryptText('sk-my-api-key');
+// → 'userCrypto:base64encodedciphertext'
+
+// Decrypt on load
+const plaintext = await space.utils.userCrypto.decryptText(ciphertext);
+
+// Check current status
+const status = space.utils.userCrypto.status();
+
+// Clear caches (e.g. after password change)
+space.utils.userCrypto.clearSession();
+```
+
+See the [Browser API reference](/app/browser-api#space-utils-user-crypto) for the full method signatures.
+
+---
+
+## Password Management
+
+### Self-Service Password Change
+
+Authenticated users change their password through `/api/password_change`, not by directly writing `meta/password.json`. The endpoint:
+
+1. Validates the current password against the opened sealed verifier.
+2. Rewrites `meta/password.json` with the new sealed verifier.
+3. Rewraps `meta/user_crypto.json` when the current session has unlocked browser crypto.
+4. Clears `meta/logins.json` — all active sessions are invalidated.
+5. Clears the current browser auth cookie.
+
+<Note>
+The `password` CLI command also clears all active sessions when setting a new password. This is intentional: since the browser crypto key is rewrapped, old sessions cannot decrypt values encrypted with the previous key.
+</Note>
+
+### Admin / CLI Reset
+
+Admin or CLI password resets rewrite the sealed verifier and clear active sessions but **cannot** rewrap the browser-owned key. They invalidate `user_crypto.json` and delete the backend server share instead. The user will see locked placeholders for any previously encrypted values until they log in and re-enter the affected secrets.
+
+---
+
+## L2 History and Auth Files
+
+When `CUSTOMWARE_GIT_HISTORY=true`, each `L2/<username>/` root is a local Git repository. The L2 `.gitignore` intentionally excludes auth files:
+
+```gitignore
+meta/password.json
+meta/logins.json
+meta/user_crypto.json
+```
+
+This means:
+
+- Rollback **never** restores an old password verifier, old session records, or an old wrapped browser key.
+- Rolling back to a past commit cannot log a user out or silently downgrade their crypto state.
+- `meta/` auth files are always preserved at their current state regardless of which commit HEAD points to.
+
+---
+
+## Entry Points
+
+| URL | Purpose |
+|---|---|
+| `/login` | Public login form (or disabled copy when `LOGIN_ALLOWED=false`) |
+| `/logout` | Clears `space_session` and redirects to `/login` |
+| `/enter` | Firmware-backed launcher; authenticated sessions and `SINGLE_USER_APP` only |
+| `/api/login_challenge` | Reports `ready`, `missing`, or `invalidated` userCrypto state |
+| `/api/login` | Issues session cookie and returns wrapped key record + server share |
+| `/api/password_change` | Authenticated self-service password rotation |
+| `/api/user_crypto_session_key` | Returns session-derived wrapping key for `localStorage` blob |

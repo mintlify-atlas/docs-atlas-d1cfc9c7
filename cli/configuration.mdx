@@ -1,0 +1,178 @@
+---
+title: "Space Agent Configuration: Runtime Parameters and .env"
+sidebarTitle: "Configuration"
+description: "Complete reference for every Space Agent runtime parameter, how to read and write them with get and set, and the four-level resolution order that governs their values."
+---
+
+Space Agent's runtime behavior is controlled by a set of named parameters defined in `commands/params.yaml`. These parameters can be read, written, and overridden at multiple levels — a clear precedence order decides which value wins at startup. The `get` and `set` commands manage the project `.env` file, which sits in the middle of that hierarchy.
+
+## Parameter resolution order
+
+When Space Agent starts, it resolves each parameter in this order (highest priority first):
+
+1. **Launch arguments** — `PARAM=VALUE` passed directly to `node space serve` or `node space supervise`
+2. **Stored `.env` values** — written by `node space set KEY=VALUE`
+3. **Process environment variables** — inherited from the shell
+4. **Schema defaults** — defined in `commands/params.yaml`
+
+The first non-empty value found wins. Launch arguments are intentionally the highest priority so you can always override any stored setting without editing `.env`.
+
+---
+
+## get — read parameters
+
+`node space get` reads server config parameters from the project `.env` file and the parameter catalog defined in `commands/params.yaml`.
+
+```bash
+# List every parameter with its current .env value, type, description, and allowed values
+node space get
+
+# Read a single parameter
+node space get HOST
+node space get PORT
+node space get CUSTOMWARE_PATH
+```
+
+<Note>
+  `get` reads the stored `.env` value only — it does not resolve the full four-level hierarchy. The value printed may differ from what a running server actually uses if a launch override or process environment variable is active.
+</Note>
+
+---
+
+## set — write parameters
+
+`node space set` validates one or more `KEY=VALUE` assignments against `commands/params.yaml` and writes them into the project `.env` file. Unrelated `.env` entries are preserved.
+
+```bash
+# Set a single parameter
+node space set HOST=127.0.0.1
+node space set PORT=3100
+
+# Set multiple parameters at once
+node space set HOST=127.0.0.1 PORT=3100
+
+# Configure writable state outside the source checkout
+node space set CUSTOMWARE_PATH=/srv/space/customware
+
+# Enable guest users
+node space set ALLOW_GUEST_USERS=true
+```
+
+`set` validates the value against the parameter's `type` and `allowed` rules before writing. If validation fails, the `.env` file is not modified and the command exits with an error.
+
+---
+
+## Parameter reference
+
+All parameters are defined in `commands/params.yaml`. The table below covers every current parameter.
+
+### Network
+
+<ParamField path="HOST" type="text" default="0.0.0.0">
+  Hostname or interface address the local server binds to. Accepts hostnames, IPv4 addresses, and IPv6 addresses. Default `0.0.0.0` binds all interfaces.
+</ParamField>
+
+<ParamField path="PORT" type="number" default="3000">
+  TCP port the local server listens on. Accepted range: `0–65535`. Set to `0` to let the OS assign a free port at startup — useful for ephemeral local runtimes and the desktop host.
+</ParamField>
+
+### Workers
+
+<ParamField path="WORKERS" type="number" default="1">
+  Number of HTTP worker processes for `node space serve` and `node space supervise`. Accepted range: `1–256`. `1` keeps the single-process runtime. Values greater than `1` start a clustered primary plus N worker model with one authoritative primary for shared filesystem and auth state.
+</ParamField>
+
+### Customware
+
+<ParamField path="CUSTOMWARE_PATH" type="text" default="">
+  Optional absolute or project-relative directory that owns writable `L1/` and `L2/` roots. When set, user and group data live under `CUSTOMWARE_PATH/L1/` and `CUSTOMWARE_PATH/L2/` rather than inside the source checkout. Required by `node space supervise`. Set persistently with `node space set CUSTOMWARE_PATH=<path>` before creating users or groups.
+</ParamField>
+
+<ParamField path="CUSTOMWARE_WATCHDOG" type="boolean" default="true">
+  Enable live customware `fs.watch` listeners, config watching, and the periodic reconcile backstop. When `false`, startup indexing and explicit mutation sync are still active, but background watch paths are disabled — useful for diagnostics or tightly controlled deployments.
+</ParamField>
+
+<ParamField path="CUSTOMWARE_GIT_HISTORY" type="boolean" default="true">
+  Enable debounced local Git history repositories in writable `L1` group and `L2` user roots. Commits are adaptively debounced: 10 seconds of quiet initially, reducing to 5 seconds after 1 minute of pending writes, 1 second after 5 minutes, and immediate after 10 minutes. With `WORKERS>1`, debounced commits are scheduled only by the primary process. The `user` and `group` CLI commands flush pending commits before returning when this is enabled.
+</ParamField>
+
+### User access
+
+<ParamField path="SINGLE_USER_APP" type="boolean" default="false">
+  Run the app as a single always-authenticated user named `user` with implicit `_admin` access. Disables the login flow entirely. **Frontend-exposed** — injected as meta tags into page shells.
+</ParamField>
+
+<ParamField path="LOGIN_ALLOWED" type="boolean" default="true">
+  Allow the public login page and password-login endpoints in multi-user mode. When `false`, the `/login` shell remains available as a landing page but authentication endpoints are disabled. Guest-backed session flows may still run when `ALLOW_GUEST_USERS` is also enabled. **Frontend-exposed**.
+</ParamField>
+
+<ParamField path="ALLOW_GUEST_USERS" type="boolean" default="false">
+  Allow guest-account creation from the login screen when password login is enabled. Enables guest-backed public share flows. **Frontend-exposed**.
+</ParamField>
+
+### Cloud share
+
+<ParamField path="CLOUD_SHARE_ALLOWED" type="boolean" default="false">
+  Allow this server to receive hosted cloud-share uploads under the customware share store. Requires `ALLOW_GUEST_USERS=true` and a non-empty `CUSTOMWARE_PATH`.
+</ParamField>
+
+<ParamField path="CLOUD_SHARE_URL" type="text" default="share.space-agent.ai">
+  Public cloud-share host or URL used by the spaces share modal for hosted uploads and generated share links. **Frontend-exposed** — the browser reads this to know which receiver to contact.
+</ParamField>
+
+### Git
+
+<ParamField path="GIT_BACKEND" type="text" default="auto">
+  Git backend used by server-owned Git flows such as local history and Git-backed module installs. Allowed values: `auto`, `native`, `isomorphic`. `auto` keeps the normal `native → isomorphic` fallback order. Set to a concrete value to force one backend for local testing or troubleshooting.
+</ParamField>
+
+<ParamField path="GIT_URL" type="text" default="">
+  Optional Git repository URL used by `node space update` and `node space supervise` when checking and cloning releases. When unset, both commands fall back to the local `origin` remote URL and then to the canonical Space Agent repository.
+</ParamField>
+
+### Storage limits
+
+<ParamField path="USER_FOLDER_SIZE_LIMIT_BYTES" type="number" default="0">
+  Maximum on-disk size in bytes for each `L2/<user>/` folder. `0` disables the cap. When a positive limit is set, app-file mutations that would push a folder over the cap are rejected, while mutations that reduce an already-over-limit folder are still allowed.
+</ParamField>
+
+---
+
+## Frontend-exposed parameters
+
+Parameters marked `frontend_exposed: true` in `commands/params.yaml` are injected as meta tags into page shells so the browser can read them without an API call. The current frontend-exposed parameters are:
+
+| Parameter | Default |
+|---|---|
+| `SINGLE_USER_APP` | `false` |
+| `LOGIN_ALLOWED` | `true` |
+| `ALLOW_GUEST_USERS` | `false` |
+| `CLOUD_SHARE_URL` | `share.space-agent.ai` |
+
+All other parameters are backend-only and never appear in page-shell output.
+
+---
+
+## Production auth injection
+
+For production deployments, the following environment variables can be injected into the process to configure auth key storage. They are backend-only and never written to `.env` or exposed to the browser.
+
+<ParamField path="SPACE_AUTH_PASSWORD_SEAL_KEY" type="string">
+  Backend-only encryption key used to seal and unseal password verifier envelopes. When present, auth keys are read from this variable rather than from `server/data/auth_keys.json`.
+</ParamField>
+
+<ParamField path="SPACE_AUTH_SESSION_HMAC_KEY" type="string">
+  Backend-only HMAC key used to sign and verify session tokens. Paired with `SPACE_AUTH_PASSWORD_SEAL_KEY` for injection-based key management.
+</ParamField>
+
+<ParamField path="SPACE_AUTH_DATA_DIR" type="string">
+  Override the directory from which `auth_keys.json` is loaded. When set, the server reads `SPACE_AUTH_DATA_DIR/auth_keys.json` instead of `server/data/auth_keys.json`. Used by `supervise` and the CLI user-management commands so all processes share one canonical key file.
+</ParamField>
+
+<ParamField path="SPACE_GITHUB_TOKEN" type="string">
+  Personal access token for fetching from private GitHub repositories. Used by both `node space update` and `node space supervise` release staging. When absent, no GitHub auth header is sent.
+</ParamField>
+
+<Note>
+  `SPACE_AUTH_PASSWORD_SEAL_KEY`, `SPACE_AUTH_SESSION_HMAC_KEY`, `SPACE_AUTH_DATA_DIR`, and `SPACE_GITHUB_TOKEN` are not defined in `commands/params.yaml` and are not managed by `node space get` or `node space set`. Inject them through the process environment or a secrets manager.
+</Note>

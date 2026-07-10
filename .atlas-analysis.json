@@ -1,0 +1,132 @@
+{
+  "projectType": "saas",
+  "projectName": "Space Agent",
+  "projectDescription": "A browser-first AI agent platform that reshapes its own interface — building tools, widgets, and workflows directly into the running app while running as either a local desktop app or self-hosted server.",
+  "theme": "luma",
+  "primaryColor": "#7c96b5",
+  "lightColor": "#1d1f3a",
+  "darkColor": "#d5cdd1",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "deployment"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/architecture",
+              "concepts/layers-and-customware",
+              "concepts/spaces-and-widgets",
+              "concepts/skills-and-extensions"
+            ]
+          },
+          {
+            "group": "CLI Reference",
+            "pages": [
+              "cli/overview",
+              "cli/serve-and-supervise",
+              "cli/user-and-group",
+              "cli/configuration"
+            ]
+          },
+          {
+            "group": "App Runtime",
+            "pages": [
+              "app/modules-and-routing",
+              "app/browser-api",
+              "app/auth-and-sessions",
+              "app/time-travel"
+            ]
+          },
+          {
+            "group": "Self-Hosting",
+            "pages": [
+              "hosting/production-setup",
+              "hosting/multi-user",
+              "hosting/security"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Server API",
+            "pages": [
+              "api/overview",
+              "api/files",
+              "api/modules",
+              "api/auth",
+              "api/git-history"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Agent reshapes and builds its own interface in real time",
+    "Browser-first runtime — agent lives in the frontend layer",
+    "Three-layer customware model: L0 firmware, L1 group, L2 user",
+    "SKILL.md text files extend agent capabilities without code",
+    "Spaces and widgets for persistent custom workspaces",
+    "Desktop app (macOS, Windows, Linux) and self-hosted server modes",
+    "Git-backed time travel for rollback of any layer changes",
+    "Zero-downtime production supervisor with auto-update",
+    "Multi-user with per-user isolation and group sharing",
+    "Token-efficient plain-text execution format"
+  ],
+  "publicApiSurface": [
+    "node space serve [PARAM=VALUE ...]",
+    "node space supervise [--branch] [--auto-update-interval] [PARAM=VALUE ...]",
+    "node space user create <username> --password <pw> [--full-name] [--groups] [--force]",
+    "node space user password <username> --password <pw>",
+    "node space group create <group-id> [--force]",
+    "node space group add <group-id> <user|group> <id> [--manager]",
+    "node space group remove <group-id> <user|group> <id> [--manager]",
+    "node space get [<param>]",
+    "node space set KEY=VALUE [KEY=VALUE ...]",
+    "node space update [--branch <branch>] [<branch|tag|commit>]",
+    "node space version",
+    "node space help [<command>]",
+    "space.api.userSelfInfo()",
+    "space.api.fileRead(...)",
+    "space.api.fileList(pathOrOptions, recursive?)",
+    "space.api.folderDownloadUrl(pathOrOptions)",
+    "space.api.gitHistoryList(...)",
+    "space.api.gitHistoryRollback(...)",
+    "space.api.gitHistoryRevert(...)",
+    "space.utils.userCrypto.encryptText(...) / decryptText(...)",
+    "space.utils.markdown.render(text, target)",
+    "space.utils.yaml.parse(...) / stringify(...)",
+    "space.browser.open(...) / close(id) / content(id, ...) / evaluate(id, script)",
+    "space.onscreenAgent",
+    "space.skills.load(\"skill/path\")",
+    "space.fetchExternal(...)",
+    "/api/file_read",
+    "/api/file_write",
+    "/api/file_list",
+    "/api/file_delete",
+    "/api/file_move",
+    "/api/file_copy",
+    "/api/module_list",
+    "/api/module_install",
+    "/api/module_remove",
+    "/api/git_history_list",
+    "/api/git_history_rollback",
+    "/api/git_history_revert",
+    "/api/user_self_info",
+    "/api/login",
+    "/api/password_change",
+    "/api/proxy"
+  ]
+}

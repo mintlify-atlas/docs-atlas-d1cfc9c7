@@ -1,0 +1,453 @@
+---
+title: "File API: Read, Write, List, and Manage App Files"
+sidebarTitle: "Files"
+description: "Complete reference for Space Agent file endpoints: reading, writing, listing, deleting, moving, copying, inspecting paths, and downloading folders as ZIP archives."
+---
+
+The file API provides authenticated access to every app-layer file through a consistent set of logical path operations. All endpoints delegate to `server/lib/customware/file_access.js` for permission checks, quota enforcement, and layer inheritance — endpoint handlers stay intentionally thin. Every mutating endpoint validates all targets before any write begins, and in clustered mode each worker commits changed logical paths back to the primary before the response finishes.
+
+## Path Conventions
+
+The file API accepts logical app paths rather than raw disk paths. The server resolves these at request time regardless of where `CUSTOMWARE_PATH` has relocated writable storage.
+
+| Path form | Resolves to |
+|---|---|
+| `~/note.txt` | Authenticated user's `L2/<username>/note.txt` |
+| `~/folder/` | Trailing slash identifies a directory |
+| `L2/alice/note.txt` | Explicit user layer path |
+| `L1/team/shared.md` | Group layer path |
+| `L0/app/config.yaml` | Base firmware layer path |
+| `/app/L2/alice/note.txt` | Absolute logical path form |
+
+<Note>
+`.git` metadata paths are reserved. The API blocks direct reads, writes, fetches, and path-index entries for `.git/` subtrees in every owner root.
+</Note>
+
+---
+
+## POST /api/file_read
+
+Reads one file or a batch of files from the app layer. Returns base64-encoded content by default for binary files; use `encoding: "utf8"` for text. The frontend client coalesces same-tick reads into a single backend request and retries entries individually on failure.
+
+### Request — single file
+
+<ParamField body="path" type="string" required>
+  Logical app path to the file, e.g. `~/notes.md` or `L1/team/config.yaml`.
+</ParamField>
+
+<ParamField body="encoding" type="string" default="utf8">
+  `"utf8"` or `"base64"`. Applied to the returned content.
+</ParamField>
+
+### Request — batch read
+
+<ParamField body="files" type="array">
+  Array of file descriptors. When present, single-file fields are ignored.
+
+  <Expandable title="File descriptor fields">
+    <ParamField body="files[].path" type="string" required>
+      Logical path to the file.
+    </ParamField>
+    <ParamField body="files[].encoding" type="string" default="utf8">
+      Per-entry encoding override.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+<ResponseField name="files" type="array">
+  Array of read results.
+  <Expandable title="Result fields">
+    <ResponseField name="files[].path" type="string">Resolved logical path.</ResponseField>
+    <ResponseField name="files[].content" type="string">File content in the requested encoding.</ResponseField>
+    <ResponseField name="files[].encoding" type="string">Encoding used (`utf8` or `base64`).</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<CodeGroup>
+```json Request
+{ "path": "~/readme.md", "encoding": "utf8" }
+```
+
+```json Response
+{
+  "files": [
+    { "path": "L2/alice/readme.md", "content": "# Hello\n", "encoding": "utf8" }
+  ]
+}
+```
+</CodeGroup>
+
+---
+
+## POST /api/file_write
+
+Writes content to a file. Defaults to full replacement but supports incremental mutations via the `operation` field. Batch writes are supported via the `files` array. When `USER_FOLDER_SIZE_LIMIT_BYTES` is set, quota is checked before any write.
+
+### Request — single write
+
+<ParamField body="path" type="string" required>
+  Logical app path to the destination file.
+</ParamField>
+
+<ParamField body="content" type="string" required>
+  Content to write. Text or base64 string depending on `encoding`.
+</ParamField>
+
+<ParamField body="encoding" type="string" default="utf8">
+  `"utf8"` or `"base64"`.
+</ParamField>
+
+<ParamField body="operation" type="string" default="replace">
+  Mutation mode. One of `"replace"`, `"append"`, `"prepend"`, or `"insert"`. Insert mode requires exactly one of `line`, `before`, or `after`.
+</ParamField>
+
+<ParamField body="line" type="number">
+  1-based line number for `insert` operations. `1` inserts at the top; one past the last line appends at the end.
+</ParamField>
+
+<ParamField body="before" type="string">
+  Literal string anchor for `insert`; content is inserted before the first match.
+</ParamField>
+
+<ParamField body="after" type="string">
+  Literal string anchor for `insert`; content is inserted after the first match.
+</ParamField>
+
+### Request — batch write
+
+<ParamField body="files" type="array">
+  Array of write descriptors. Top-level `operation`, `line`, `before`, and `after` act as defaults for each entry.
+
+  <Expandable title="Write descriptor fields">
+    <ParamField body="files[].path" type="string" required>Destination path.</ParamField>
+    <ParamField body="files[].content" type="string" required>Content to write.</ParamField>
+    <ParamField body="files[].encoding" type="string">Per-entry encoding.</ParamField>
+    <ParamField body="files[].operation" type="string">Per-entry operation override.</ParamField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+<ResponseField name="path" type="string">Resolved logical path of the written file.</ResponseField>
+<ResponseField name="action" type="string">Always `"written"`.</ResponseField>
+
+<CodeGroup>
+```json Request — append
+{ "path": "~/log.txt", "content": "new entry\n", "operation": "append" }
+```
+
+```json Response
+{ "path": "L2/alice/log.txt", "action": "written" }
+```
+</CodeGroup>
+
+---
+
+## POST /api/file_list
+
+Lists the contents of a directory. Accepts optional access filters for permission-aware discovery. Pass `gitRepositories: true` with `access: "write"` to discover writable owner roots eligible for Git history operations.
+
+### Request
+
+<ParamField body="path" type="string" required>
+  Logical directory path to list. Use a trailing `/` for directories.
+</ParamField>
+
+<ParamField body="recursive" type="boolean" default="false">
+  Recursively list all nested entries.
+</ParamField>
+
+<ParamField body="access" type="string">
+  `"write"` limits results to paths the authenticated user can write.
+</ParamField>
+
+<ParamField body="writableOnly" type="boolean" default="false">
+  Equivalent shorthand for `access: "write"`.
+</ParamField>
+
+<ParamField body="gitRepositories" type="boolean" default="false">
+  When `true`, returns writable layer owner roots (e.g. `L2/alice/`) rather than exposing `.git` metadata paths.
+</ParamField>
+
+### Response
+
+<ResponseField name="path" type="string">Resolved directory path.</ResponseField>
+<ResponseField name="entries" type="array">
+  Directory entries.
+  <Expandable title="Entry fields">
+    <ResponseField name="entries[].name" type="string">Entry name.</ResponseField>
+    <ResponseField name="entries[].path" type="string">Full logical path.</ResponseField>
+    <ResponseField name="entries[].type" type="string">`"file"` or `"directory"`.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<CodeGroup>
+```json Request
+{ "path": "~/", "recursive": false }
+```
+
+```json Response
+{
+  "path": "L2/alice/",
+  "entries": [
+    { "name": "notes.md", "path": "L2/alice/notes.md", "type": "file" },
+    { "name": "projects/", "path": "L2/alice/projects/", "type": "directory" }
+  ]
+}
+```
+</CodeGroup>
+
+---
+
+## POST /api/file_delete
+
+Deletes a single file or folder, or a batch of paths. All targets are validated before any deletion begins. Quota metrics are updated after the delete.
+
+### Request — single delete
+
+<ParamField body="path" type="string" required>
+  Logical path to delete.
+</ParamField>
+
+### Request — batch delete
+
+<ParamField body="paths" type="array">
+  Array of logical path strings. When present, `path` is ignored.
+</ParamField>
+
+### Response
+
+<ResponseField name="path" type="string">The deleted path.</ResponseField>
+<ResponseField name="action" type="string">Always `"deleted"`.</ResponseField>
+
+<CodeGroup>
+```json Request
+{ "path": "~/old-notes.md" }
+```
+
+```json Response
+{ "path": "L2/alice/old-notes.md", "action": "deleted" }
+```
+</CodeGroup>
+
+---
+
+## POST /api/file_move
+
+Moves or renames a file or folder. Supports a batch form via `entries`. All source and destination paths are validated before any move begins.
+
+### Request — single move
+
+<ParamField body="fromPath" type="string" required>
+  Source logical path.
+</ParamField>
+
+<ParamField body="toPath" type="string" required>
+  Destination logical path.
+</ParamField>
+
+### Request — batch move
+
+<ParamField body="entries" type="array">
+  Array of move pairs. When present, top-level `fromPath`/`toPath` are ignored.
+
+  <Expandable title="Move entry fields">
+    <ParamField body="entries[].fromPath" type="string" required>Source path.</ParamField>
+    <ParamField body="entries[].toPath" type="string" required>Destination path.</ParamField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+<ResponseField name="fromPath" type="string">Original path.</ResponseField>
+<ResponseField name="toPath" type="string">New path.</ResponseField>
+<ResponseField name="action" type="string">Always `"moved"`.</ResponseField>
+
+<CodeGroup>
+```json Request
+{ "fromPath": "~/draft.md", "toPath": "~/published.md" }
+```
+
+```json Response
+{ "fromPath": "L2/alice/draft.md", "toPath": "L2/alice/published.md", "action": "moved" }
+```
+</CodeGroup>
+
+---
+
+## POST /api/file_copy
+
+Copies a file or folder. Supports a batch form via `entries`. When `USER_FOLDER_SIZE_LIMIT_BYTES` is set, the projected size growth is quota-checked before the copy.
+
+### Request — single copy
+
+<ParamField body="fromPath" type="string" required>
+  Source logical path.
+</ParamField>
+
+<ParamField body="toPath" type="string" required>
+  Destination logical path.
+</ParamField>
+
+### Request — batch copy
+
+<ParamField body="entries" type="array">
+  Array of copy pairs.
+
+  <Expandable title="Copy entry fields">
+    <ParamField body="entries[].fromPath" type="string" required>Source path.</ParamField>
+    <ParamField body="entries[].toPath" type="string" required>Destination path.</ParamField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+<ResponseField name="fromPath" type="string">Source path.</ResponseField>
+<ResponseField name="toPath" type="string">Destination path.</ResponseField>
+<ResponseField name="action" type="string">Always `"copied"`.</ResponseField>
+
+<CodeGroup>
+```json Request
+{ "fromPath": "~/template.md", "toPath": "~/projects/new-project.md" }
+```
+
+```json Response
+{ "fromPath": "L2/alice/template.md", "toPath": "L2/alice/projects/new-project.md", "action": "copied" }
+```
+</CodeGroup>
+
+---
+
+## POST /api/file_info
+
+Returns metadata for a single logical path without reading file content. Useful for checking whether a path exists, its type, and layer ownership before a read or write.
+
+### Request
+
+<ParamField body="path" type="string" required>
+  Logical path to inspect.
+</ParamField>
+
+### Response
+
+<ResponseField name="path" type="string">Resolved logical path.</ResponseField>
+<ResponseField name="exists" type="boolean">Whether the path exists.</ResponseField>
+<ResponseField name="type" type="string">`"file"` or `"directory"` if it exists.</ResponseField>
+<ResponseField name="readable" type="boolean">Whether the current user can read the path.</ResponseField>
+<ResponseField name="writable" type="boolean">Whether the current user can write the path.</ResponseField>
+<ResponseField name="sizeBytes" type="number">File size in bytes (files only).</ResponseField>
+
+<CodeGroup>
+```json Request
+{ "path": "~/notes.md" }
+```
+
+```json Response
+{
+  "path": "L2/alice/notes.md",
+  "exists": true,
+  "type": "file",
+  "readable": true,
+  "writable": true,
+  "sizeBytes": 1024
+}
+```
+</CodeGroup>
+
+---
+
+## POST /api/file_paths
+
+Resolves one or more glob patterns against the indexed file tree. This is the recommended endpoint for catalog and panel discovery; it reads from shared `file_index` shards rather than walking the filesystem. Supports the same access filters as `file_list`.
+
+### Request
+
+<ParamField body="patterns" type="array" required>
+  Array of glob pattern strings to match, e.g. `["mod/*/*/ext/panels/*.yaml"]`.
+</ParamField>
+
+<ParamField body="access" type="string">
+  `"write"` to return only writable matches.
+</ParamField>
+
+<ParamField body="writableOnly" type="boolean" default="false">
+  Shorthand for `access: "write"`.
+</ParamField>
+
+<ParamField body="gitRepositories" type="boolean" default="false">
+  Return writable layer owner roots when combined with a `**/.git/` pattern.
+</ParamField>
+
+<ParamField body="maxLayer" type="number">
+  Cap resolution to a specific layer: `0` = L0 only, `1` = L0 + L1. Omit to include all readable layers.
+</ParamField>
+
+### Response
+
+<ResponseField name="results" type="array">
+  One result group per input pattern.
+  <Expandable title="Result group fields">
+    <ResponseField name="pattern" type="string">The input pattern.</ResponseField>
+    <ResponseField name="paths" type="array">Matched logical paths as strings.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<CodeGroup>
+```json Request
+{
+  "patterns": ["mod/*/*/ext/panels/*.yaml"],
+  "access": "write"
+}
+```
+
+```json Response
+{
+  "results": [
+    {
+      "pattern": "mod/*/*/ext/panels/*.yaml",
+      "paths": [
+        "L2/alice/mod/alice/my-panel/ext/panels/main.yaml"
+      ]
+    }
+  ]
+}
+```
+</CodeGroup>
+
+---
+
+## GET /api/folder_download
+
+Downloads a readable folder as a streaming ZIP attachment. The server creates the archive in `server/tmp/` using the Node ZIP helper and streams it without buffering the archive in memory.
+
+<Warning>
+This endpoint is `GET`-only for actual downloads. Send a `HEAD` request to the same URL to validate permissions without triggering the download.
+</Warning>
+
+### Query Parameters
+
+<ParamField query="path" type="string" required>
+  Logical path to the folder to download, e.g. `~/projects/`.
+</ParamField>
+
+### Response
+
+Returns a binary `application/zip` response with:
+
+- `Content-Disposition: attachment; filename="<folder-name>.zip"`
+- `Content-Length` set to the archive file size
+- `Content-Type: application/zip`
+- `Cache-Control: no-store`
+
+```bash
+# Download ~/projects/ as a ZIP
+curl -b "space_session=<token>" \
+  "https://your-space-agent.example/api/folder_download?path=~/projects/" \
+  -o projects.zip
+```
+
+<Tip>
+In browser code, use `space.api.folderDownloadUrl(path)` to get a link URL rather than fetching the blob into memory.
+</Tip>

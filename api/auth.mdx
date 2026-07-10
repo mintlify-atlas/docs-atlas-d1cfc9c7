@@ -1,0 +1,278 @@
+---
+title: "Auth API: Login, Sessions, and User Identity"
+sidebarTitle: "Auth"
+description: "Complete reference for Space Agent auth endpoints: SCRAM login, session cookies, user identity, password management, guest accounts, and per-user browser encryption state."
+---
+
+Space Agent uses a file-backed authentication model. User credentials are stored as sealed SCRAM verifier envelopes in `L2/<username>/meta/password.json`. Active sessions are tracked in `L2/<username>/meta/logins.json` as signed verifier records. The `space_session` cookie issued by a successful login acts as the bearer token for every subsequent authenticated request.
+
+<Note>
+**Single-user mode** — When `SINGLE_USER_APP=true`, every request automatically resolves to the implicit `user` principal. No cookie is checked and no login flow is required. The `/api/login` and `/api/password_change` endpoints return `403` in this mode.
+</Note>
+
+## Login Flow
+
+Normal password login uses a two-step SCRAM challenge-proof exchange. The browser calls `login_challenge` first to obtain a server nonce and the account's `userCrypto` state, then calls `login` with the computed client proof to complete authentication and receive the session cookie.
+
+<Steps>
+  <Step title="Call /api/login_challenge">
+    Send the username to start a SCRAM challenge. The response includes a server nonce and the current `userCrypto` state for the account.
+  </Step>
+  <Step title="Compute the client proof">
+    Use the server nonce, the user's password, and the SCRAM algorithm to compute a `clientProof` and a `challengeToken` to prove knowledge of the password without sending it.
+  </Step>
+  <Step title="Call /api/login">
+    Send the `challengeToken` and `clientProof`. On success, the server issues the `space_session` cookie and returns a `sessionId` plus the `userCrypto` unlock payload needed by the browser session.
+  </Step>
+</Steps>
+
+---
+
+## POST /api/login_challenge
+
+Initiates a SCRAM login challenge for the given username. Returns the server nonce, SCRAM parameters, and the account's `userCrypto` bootstrap state. This endpoint is **public** (no session required).
+
+In clustered mode, challenges are stored in the primary-only `login_challenge` state area so workers cannot issue conflicting nonces.
+
+<Warning>
+When `LOGIN_ALLOWED=false`, `login_challenge` still accepts guest usernames when guest users are enabled, so background guest-bootstrap flows can complete without showing the login form.
+</Warning>
+
+### Request
+
+<ParamField body="username" type="string" required>
+  The username to challenge.
+</ParamField>
+
+### Response
+
+<ResponseField name="challengeToken" type="string">Opaque server-side challenge token to supply to `/api/login`.</ResponseField>
+<ResponseField name="serverNonce" type="string">SCRAM server nonce.</ResponseField>
+<ResponseField name="userCryptoState" type="string">Account crypto state: `"ready"`, `"missing"`, or `"invalidated"`.</ResponseField>
+<ResponseField name="userCryptoProvisioning" type="object">
+  One-time provisioning share returned for accounts with `userCryptoState: "missing"`. Present only when the account needs bootstrap.
+</ResponseField>
+
+<CodeGroup>
+```json Request
+{ "username": "alice" }
+```
+
+```json Response
+{
+  "challengeToken": "abc123...",
+  "serverNonce": "rOprNGfwEbeRWgbNEkqO",
+  "userCryptoState": "ready"
+}
+```
+</CodeGroup>
+
+---
+
+## POST /api/login
+
+Completes the SCRAM login flow using the challenge token and client proof from the previous `login_challenge` call. On success, sets the `space_session` cookie and returns session and crypto metadata. This endpoint is **public** (no session required).
+
+If the account had a `missing` `userCrypto` state, the server persists the browser-generated wrapped record before issuing the cookie. If provisioning cannot complete, login is refused rather than issuing a cookie that would require immediate logout.
+
+### Request
+
+<ParamField body="challengeToken" type="string" required>
+  The opaque token returned by `/api/login_challenge`.
+</ParamField>
+
+<ParamField body="clientProof" type="string" required>
+  SCRAM client proof derived from the user's password and the server nonce.
+</ParamField>
+
+<ParamField body="userCryptoProvisioning" type="object">
+  Browser-generated wrapped key record to persist for accounts with `userCryptoState: "missing"`.
+</ParamField>
+
+### Response
+
+Sets `Set-Cookie: space_session=<token>; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`.
+
+<ResponseField name="authenticated" type="boolean">Always `true` on success.</ResponseField>
+<ResponseField name="username" type="string">The authenticated username.</ResponseField>
+<ResponseField name="sessionId" type="string">Backend session ID. Used by the browser to bind its session-scoped `userCrypto` cache.</ResponseField>
+<ResponseField name="serverSignature" type="string">SCRAM server signature for the browser to verify.</ResponseField>
+<ResponseField name="userCrypto" type="object">The wrapped user master key record needed to unlock the current browser session.</ResponseField>
+
+<CodeGroup>
+```json Request
+{
+  "challengeToken": "abc123...",
+  "clientProof": "hvYD5s5..."
+}
+```
+
+```json Response
+{
+  "authenticated": true,
+  "username": "alice",
+  "sessionId": "sess_xyz789",
+  "serverSignature": "rmF9pqV8...",
+  "userCrypto": { "wrapped": "...", "keyId": "key_001" }
+}
+```
+</CodeGroup>
+
+---
+
+## GET /api/login_check
+
+Checks whether the current request's session cookie is still valid. Returns the authentication state and, if authenticated, the username. This endpoint is **public** — it stays available even when `LOGIN_ALLOWED=false`.
+
+If the session cookie is present but references a cleared or expired session, the response includes a `Set-Cookie` header that clears the stale cookie.
+
+### Response
+
+<ResponseField name="authenticated" type="boolean">Whether the current session is valid.</ResponseField>
+<ResponseField name="username" type="string">The authenticated username, or an empty string if not authenticated.</ResponseField>
+
+```bash
+curl -b "space_session=<token>" \
+  https://your-space-agent.example/api/login_check
+```
+
+```json
+{ "authenticated": true, "username": "alice" }
+```
+
+---
+
+## GET /api/user_self_info
+
+Returns the authenticated user's identity snapshot and browser crypto bootstrap metadata. This is the canonical frontend call for determining writable roots, group membership, and current key state. Requires a valid session.
+
+### Response
+
+<ResponseField name="username" type="string">Authenticated username.</ResponseField>
+<ResponseField name="fullName" type="string">Display name from `user.yaml`, falling back to `username`.</ResponseField>
+<ResponseField name="groups" type="array">Ordered list of group IDs the user belongs to.</ResponseField>
+<ResponseField name="managedGroups" type="array">Group IDs where the user has admin/manager rights.</ResponseField>
+<ResponseField name="sessionId" type="string">Current backend session ID.</ResponseField>
+<ResponseField name="userCryptoKeyId" type="string">ID of the current wrapped user crypto key.</ResponseField>
+<ResponseField name="userCryptoState" type="string">Crypto state for the current account: `"ready"`, `"missing"`, or `"invalidated"`.</ResponseField>
+
+```bash
+curl -b "space_session=<token>" \
+  https://your-space-agent.example/api/user_self_info
+```
+
+```json
+{
+  "username": "alice",
+  "fullName": "Alice Smith",
+  "groups": ["team-alpha"],
+  "managedGroups": [],
+  "sessionId": "sess_xyz789",
+  "userCryptoKeyId": "key_001",
+  "userCryptoState": "ready"
+}
+```
+
+---
+
+## POST /api/password_change
+
+Changes the current user's password. Validates the supplied `currentPassword` against the sealed verifier before writing the new one. On success:
+
+- Rewrites `meta/password.json` with the new sealed verifier.
+- Rewraps `meta/user_crypto.json` with the new password when the account has ready browser crypto (requires `userCryptoRecord`).
+- Clears all entries in `meta/logins.json`, invalidating every active session.
+- Clears the current browser cookie via `Set-Cookie`.
+
+Not available in single-user mode (`SINGLE_USER_APP=true`). Failed attempts are artificially delayed by at least 1 second to slow enumeration.
+
+### Request
+
+<ParamField body="currentPassword" type="string" required>
+  The user's current password, as a plain string.
+</ParamField>
+
+<ParamField body="newPassword" type="string" required>
+  The desired new password, as a plain string.
+</ParamField>
+
+<ParamField body="userCryptoRecord" type="object">
+  Browser-produced replacement wrapped key record. Required when the account's `userCryptoState` is `"ready"` to preserve the encrypted user data key through the password rotation.
+</ParamField>
+
+### Response
+
+Clears the `space_session` cookie via `Set-Cookie`.
+
+<ResponseField name="passwordChanged" type="boolean">Always `true` on success.</ResponseField>
+<ResponseField name="signedOut" type="boolean">Always `true` — all sessions are cleared.</ResponseField>
+<ResponseField name="username" type="string">The username whose password was changed.</ResponseField>
+
+<CodeGroup>
+```json Request
+{
+  "currentPassword": "old-secret",
+  "newPassword": "new-strong-password"
+}
+```
+
+```json Response
+{ "passwordChanged": true, "signedOut": true, "username": "alice" }
+```
+</CodeGroup>
+
+---
+
+## POST /api/guest_create
+
+Creates a new guest account with a randomly generated `guest_<id>` username. Available when `ALLOW_GUEST_USERS=true` is set in runtime config. This endpoint is **public** — it works even when `LOGIN_ALLOWED=false`, because guest accounts are used for hosted-share flows that bypass the normal login form.
+
+### Response
+
+<ResponseField name="username" type="string">The newly created guest username.</ResponseField>
+<ResponseField name="challengeToken" type="string">Challenge token to pass directly to `/api/login` for background authentication.</ResponseField>
+<ResponseField name="clientProof" type="string">Pre-computed client proof for the generated guest credentials.</ResponseField>
+
+```json
+{
+  "username": "guest_a7f3c2",
+  "challengeToken": "abc...",
+  "clientProof": "def..."
+}
+```
+
+---
+
+## POST /api/user_crypto_bootstrap
+
+Authenticated recovery endpoint for the current user's browser encryption state. Returns the current `userCrypto` state and, when the state is `missing`, can return a provisioning share and accept a browser-generated wrapped record — allowing the first authenticated app load to self-heal without a second login.
+
+### Response
+
+<ResponseField name="userCryptoState" type="string">Current crypto state: `"ready"`, `"missing"`, or `"invalidated"`.</ResponseField>
+<ResponseField name="userCryptoProvisioning" type="object">One-time provisioning share (only when `userCryptoState` is `"missing"`).</ResponseField>
+<ResponseField name="userCrypto" type="object">Current wrapped key record (only when `userCryptoState` is `"ready"`).</ResponseField>
+
+---
+
+## POST /api/user_crypto_session_key
+
+Returns the session-scoped localStorage wrapping key for the current browser session. The key is derived by HMACing the live backend `sessionId` with the server-held session secret. The browser uses this key to encrypt or decrypt the single `localStorage` blob that caches the unlocked user master key.
+
+The server never stores this derived key or any copy of the user master key. Calling this endpoint is the only way for the browser to recover the wrapping key after a page reload without requiring a fresh login.
+
+### Response
+
+<ResponseField name="sessionKey" type="string">Derived wrapping key (base64-encoded).</ResponseField>
+<ResponseField name="sessionId" type="string">The backend `sessionId` this key is bound to.</ResponseField>
+
+---
+
+## Logout
+
+`GET /logout` is a browser-facing endpoint (not under `/api/`). It clears the `space_session` cookie with a `Set-Cookie: space_session=; Max-Age=0` header and redirects to `/login`. No JSON body is required.
+
+```bash
+curl -b "space_session=<token>" \
+  -L https://your-space-agent.example/logout
+```
