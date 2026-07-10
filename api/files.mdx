@@ -1,7 +1,7 @@
 ---
-title: "File API: Read, Write, List, and Manage App Files"
+title: "File API: Read, Write, List, and Manage App Layer Files"
 sidebarTitle: "Files"
-description: "Complete reference for Space Agent file endpoints: reading, writing, listing, deleting, moving, copying, inspecting paths, and downloading folders as ZIP archives."
+description: "Reference for Space Agent file endpoints: reading, writing, listing, deleting, moving, copying, inspecting paths, and downloading folders as ZIP archives."
 ---
 
 The file API provides authenticated access to every app-layer file through a consistent set of logical path operations. All endpoints delegate to `server/lib/customware/file_access.js` for permission checks, quota enforcement, and layer inheritance — endpoint handlers stay intentionally thin. Every mutating endpoint validates all targets before any write begins, and in clustered mode each worker commits changed logical paths back to the primary before the response finishes.
@@ -25,9 +25,9 @@ The file API accepts logical app paths rather than raw disk paths. The server re
 
 ---
 
-## POST /api/file_read
+## GET or POST /api/file_read
 
-Reads one file or a batch of files from the app layer. Returns base64-encoded content by default for binary files; use `encoding: "utf8"` for text. The frontend client coalesces same-tick reads into a single backend request and retries entries individually on failure.
+Reads one file or a batch of files from the app layer. Returns base64-encoded content by default for binary files; use `encoding: "utf8"` for text. The frontend client coalesces same-tick reads into a single backend request and retries entries individually on failure. Accepts both `GET` (with query params) and `POST` (with a JSON body).
 
 ### Request — single file
 
@@ -145,9 +145,9 @@ Writes content to a file. Defaults to full replacement but supports incremental 
 
 ---
 
-## POST /api/file_list
+## GET or POST /api/file_list
 
-Lists the contents of a directory. Accepts optional access filters for permission-aware discovery. Pass `gitRepositories: true` with `access: "write"` to discover writable owner roots eligible for Git history operations.
+Lists the contents of a directory. Accepts optional access filters for permission-aware discovery. Pass `gitRepositories: true` with `access: "write"` to discover writable owner roots eligible for Git history operations. Accepts both `GET` (with query params) and `POST` (with a JSON body).
 
 ### Request
 
@@ -201,9 +201,9 @@ Lists the contents of a directory. Accepts optional access filters for permissio
 
 ---
 
-## POST /api/file_delete
+## POST or DELETE /api/file_delete
 
-Deletes a single file or folder, or a batch of paths. All targets are validated before any deletion begins. Quota metrics are updated after the delete.
+Deletes a single file or folder, or a batch of paths. All targets are validated before any deletion begins. Quota metrics are updated after the delete. Accepts both `POST` (with a JSON body) and `DELETE`.
 
 ### Request — single delete
 
@@ -320,9 +320,9 @@ Copies a file or folder. Supports a batch form via `entries`. When `USER_FOLDER_
 
 ---
 
-## POST /api/file_info
+## GET or POST /api/file_info
 
-Returns metadata for a single logical path without reading file content. Useful for checking whether a path exists, its type, and layer ownership before a read or write.
+Returns metadata for a single logical path without reading file content. Useful for checking whether a path exists, its type, and layer ownership before a read or write. Accepts both `GET` (with query params) and `POST` (with a JSON body).
 
 ### Request
 
@@ -358,9 +358,9 @@ Returns metadata for a single logical path without reading file content. Useful 
 
 ---
 
-## POST /api/file_paths
+## GET or POST /api/file_paths
 
-Resolves one or more glob patterns against the indexed file tree. This is the recommended endpoint for catalog and panel discovery; it reads from shared `file_index` shards rather than walking the filesystem. Supports the same access filters as `file_list`.
+Resolves one or more glob patterns against the indexed file tree. This is the recommended endpoint for catalog and panel discovery; it reads from shared `file_index` shards rather than walking the filesystem. Supports the same access filters as `file_list`. Accepts both `GET` (with query params) and `POST` (with a JSON body).
 
 ### Request
 

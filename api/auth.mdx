@@ -1,7 +1,7 @@
 ---
-title: "Auth API: Login, Sessions, and User Identity"
+title: "Auth API: Login, Sessions, Identity, and Encryption"
 sidebarTitle: "Auth"
-description: "Complete reference for Space Agent auth endpoints: SCRAM login, session cookies, user identity, password management, guest accounts, and per-user browser encryption state."
+description: "Space Agent auth endpoints: SCRAM login, session cookies, user identity, password management, guest accounts, and per-user browser encryption state."
 ---
 
 Space Agent uses a file-backed authentication model. User credentials are stored as sealed SCRAM verifier envelopes in `L2/<username>/meta/password.json`. Active sessions are tracked in `L2/<username>/meta/logins.json` as signed verifier records. The `space_session` cookie issued by a successful login acts as the bearer token for every subsequent authenticated request.
@@ -44,25 +44,43 @@ When `LOGIN_ALLOWED=false`, `login_challenge` still accepts guest usernames when
   The username to challenge.
 </ParamField>
 
+<ParamField body="clientNonce" type="string" required>
+  Client-generated nonce used to build the SCRAM auth message. The browser generates this; it must be unique per challenge.
+</ParamField>
+
 ### Response
 
 <ResponseField name="challengeToken" type="string">Opaque server-side challenge token to supply to `/api/login`.</ResponseField>
-<ResponseField name="serverNonce" type="string">SCRAM server nonce.</ResponseField>
-<ResponseField name="userCryptoState" type="string">Account crypto state: `"ready"`, `"missing"`, or `"invalidated"`.</ResponseField>
-<ResponseField name="userCryptoProvisioning" type="object">
-  One-time provisioning share returned for accounts with `userCryptoState: "missing"`. Present only when the account needs bootstrap.
+<ResponseField name="serverNonce" type="string">SCRAM server nonce to incorporate into the client proof.</ResponseField>
+<ResponseField name="iterations" type="number">SCRAM iteration count for the password KDF.</ResponseField>
+<ResponseField name="salt" type="string">Base64-encoded SCRAM salt for the password KDF.</ResponseField>
+<ResponseField name="passwordScheme" type="string">Password scheme identifier for the sealed verifier.</ResponseField>
+<ResponseField name="userCrypto" type="object">
+  Account crypto state object.
+  <Expandable title="userCrypto fields">
+    <ResponseField name="userCrypto.state" type="string">Crypto state: `"ready"`, `"missing"`, or `"invalidated"`.</ResponseField>
+    <ResponseField name="userCrypto.record" type="object">Wrapped key record (present when `state` is `"ready"`).</ResponseField>
+    <ResponseField name="userCrypto.provisioningShare" type="string">One-time provisioning share (present when `state` is `"missing"` and the account needs bootstrap).</ResponseField>
+  </Expandable>
 </ResponseField>
 
 <CodeGroup>
 ```json Request
-{ "username": "alice" }
+{ "username": "alice", "clientNonce": "cVe3Zq..." }
 ```
 
 ```json Response
 {
   "challengeToken": "abc123...",
   "serverNonce": "rOprNGfwEbeRWgbNEkqO",
-  "userCryptoState": "ready"
+  "iterations": 4096,
+  "salt": "W22ZaJ0SNY7soEsUEjb6tQ==",
+  "passwordScheme": "scram-sha-256",
+  "userCrypto": {
+    "state": "ready",
+    "record": { "wrapped": "...", "keyId": "key_001" },
+    "provisioningShare": null
+  }
 }
 ```
 </CodeGroup>
@@ -225,19 +243,17 @@ Clears the `space_session` cookie via `Set-Cookie`.
 
 ## POST /api/guest_create
 
-Creates a new guest account with a randomly generated `guest_<id>` username. Available when `ALLOW_GUEST_USERS=true` is set in runtime config. This endpoint is **public** — it works even when `LOGIN_ALLOWED=false`, because guest accounts are used for hosted-share flows that bypass the normal login form.
+Creates a new guest account with a randomly generated `guest_<id>` username. Available when `ALLOW_GUEST_USERS=true` is set in runtime config. This endpoint is **public** — it works even when `LOGIN_ALLOWED=false`, because guest accounts are used for hosted-share flows that bypass the normal login form. After receiving this response, the caller completes authentication by running the normal `/api/login_challenge` + `/api/login` flow with the returned `username` and `password`.
 
 ### Response
 
-<ResponseField name="username" type="string">The newly created guest username.</ResponseField>
-<ResponseField name="challengeToken" type="string">Challenge token to pass directly to `/api/login` for background authentication.</ResponseField>
-<ResponseField name="clientProof" type="string">Pre-computed client proof for the generated guest credentials.</ResponseField>
+<ResponseField name="username" type="string">The newly created guest username (e.g. `guest_a7f3c2`).</ResponseField>
+<ResponseField name="password" type="string">The randomly generated plaintext password for the guest account. Use this with `/api/login_challenge` to complete background authentication.</ResponseField>
 
 ```json
 {
   "username": "guest_a7f3c2",
-  "challengeToken": "abc...",
-  "clientProof": "def..."
+  "password": "xK9mP2..."
 }
 ```
 
@@ -247,15 +263,29 @@ Creates a new guest account with a randomly generated `guest_<id>` username. Ava
 
 Authenticated recovery endpoint for the current user's browser encryption state. Returns the current `userCrypto` state and, when the state is `missing`, can return a provisioning share and accept a browser-generated wrapped record — allowing the first authenticated app load to self-heal without a second login.
 
+When called without a request body (or with a body that omits `record`), the server returns the current state. If `state` is `"missing"`, the response also includes a `provisioningShare` the browser should use to create the wrapped record. On the second call, supply `record` and `provisioningShare` to persist the new wrapped key.
+
+### Request (optional — for provisioning)
+
+<ParamField body="record" type="object">
+  Browser-generated wrapped key record to persist. Required on the second call when `state` is `"missing"`.
+</ParamField>
+
+<ParamField body="provisioningShare" type="string">
+  The provisioning share returned by the first call. Required alongside `record` to complete provisioning.
+</ParamField>
+
 ### Response
 
-<ResponseField name="userCryptoState" type="string">Current crypto state: `"ready"`, `"missing"`, or `"invalidated"`.</ResponseField>
-<ResponseField name="userCryptoProvisioning" type="object">One-time provisioning share (only when `userCryptoState` is `"missing"`).</ResponseField>
-<ResponseField name="userCrypto" type="object">Current wrapped key record (only when `userCryptoState` is `"ready"`).</ResponseField>
+<ResponseField name="keyId" type="string">ID of the current wrapped user crypto key.</ResponseField>
+<ResponseField name="record" type="object">Client-facing wrapped key record.</ResponseField>
+<ResponseField name="serverShare" type="string">Backend server share (present and non-empty when `state` is `"ready"`).</ResponseField>
+<ResponseField name="state" type="string">Current crypto state: `"ready"`, `"missing"`, or `"invalidated"`.</ResponseField>
+<ResponseField name="provisioningShare" type="string">One-time provisioning share (only present when `state` is `"missing"` and no `record` was supplied in the request).</ResponseField>
 
 ---
 
-## POST /api/user_crypto_session_key
+## GET /api/user_crypto_session_key
 
 Returns the session-scoped localStorage wrapping key for the current browser session. The key is derived by HMACing the live backend `sessionId` with the server-held session secret. The browser uses this key to encrypt or decrypt the single `localStorage` blob that caches the unlocked user master key.
 
@@ -264,7 +294,37 @@ The server never stores this derived key or any copy of the user master key. Cal
 ### Response
 
 <ResponseField name="sessionKey" type="string">Derived wrapping key (base64-encoded).</ResponseField>
-<ResponseField name="sessionId" type="string">The backend `sessionId` this key is bound to.</ResponseField>
+
+---
+
+## POST /api/password_generate
+
+Generates a backend-sealed password verifier envelope for a given plaintext password. This is an authenticated utility endpoint used by admin tooling and the `_core/user` management page to pre-seal new or reset passwords before writing them to `meta/password.json`. Requires a valid session.
+
+### Request
+
+<ParamField body="password" type="string" required>
+  The plaintext password to seal into a SCRAM verifier envelope.
+</ParamField>
+
+### Response
+
+Returns the backend-sealed `password.json` payload object. The exact shape is owned by the auth service; it includes the SCRAM verifier, salt, iteration count, and scheme identifier in a server-sealed envelope.
+
+<CodeGroup>
+```json Request
+{ "password": "correct-horse-battery-staple" }
+```
+
+```json Response
+{
+  "scheme": "scram-sha-256",
+  "salt": "W22ZaJ0SNY7soEsUEjb6tQ==",
+  "iterations": 4096,
+  "verifier": "..."
+}
+```
+</CodeGroup>
 
 ---
 

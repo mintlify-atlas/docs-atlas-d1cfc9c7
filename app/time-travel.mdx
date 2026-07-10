@@ -98,10 +98,10 @@ Rolling back a user's `L2` history **never** restores an old password verifier, 
 ## Rollback vs. Revert
 
 <CardGroup cols={2}>
-  <Card title="Rollback" icon="clock-rotate-left">
+  <Card title="Rollback" icon="clock-rotate-left" href="app/time-travel">
     Moves HEAD to the selected past commit. The server preserves the previous HEAD in a backend-owned ref so the Time Travel page can still show forward-travel options after moving back. Use rollback when you want to fully restore the tree to an earlier point.
   </Card>
-  <Card title="Revert" icon="rotate-left">
+  <Card title="Revert" icon="rotate-left" href="app/time-travel">
     Creates a new commit whose changes are the inverse of the selected commit. HEAD advances rather than moves backward. Use revert when you want to undo a specific change without losing the commits that came after it.
   </Card>
 </CardGroup>

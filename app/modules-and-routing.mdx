@@ -1,5 +1,5 @@
 ---
-title: "Module Delivery and Routing in Space Agent"
+title: "Module Namespaces, Routing, and Extensions in Space Agent"
 sidebarTitle: "Modules"
 description: "How Space Agent delivers browser code through layered module namespaces, resolves hash routes to view files, and composes UI through extension seams."
 ---
@@ -10,28 +10,28 @@ Space Agent delivers all browser-side code through a uniform module namespace �
 
 All browser modules are addressed as:
 
-```
+```txt
 mod/<author>/<repo>/path/to/file
 ```
 
 <CardGroup cols={2}>
-  <Card title="Firmware (L0)" icon="lock">
+  <Card title="Firmware (L0)" icon="lock" href="concepts/layers-and-customware">
     Immutable core modules under `L0/_all/mod/_core/`. Changed only through updates.
   </Card>
-  <Card title="Group Customware (L1)" icon="users">
+  <Card title="Group Customware (L1)" icon="users" href="concepts/layers-and-customware">
     Group-scoped overrides under `L1/<group>/mod/`. Writable by group managers.
   </Card>
-  <Card title="User Customware (L2)" icon="user">
+  <Card title="User Customware (L2)" icon="user" href="concepts/layers-and-customware">
     Per-user overrides under `L2/<username>/mod/`. Writable by the user themselves.
   </Card>
-  <Card title="Resolution ceiling" icon="arrow-up">
+  <Card title="Resolution ceiling" icon="arrow-up" href="concepts/layers-and-customware">
     `maxLayer` clamps lookup to a specific layer. The admin shell sets `maxLayer=0` to stay firmware-only.
   </Card>
 </CardGroup>
 
 **Example module paths:**
 
-```
+```txt
 /mod/_core/framework/js/initFw.js
 /mod/_core/router/view.html
 /mod/_core/agent/view.html
@@ -71,7 +71,7 @@ The authenticated app uses a hash router. Route segments map to `view.html` file
   <Tab title="Custom modules">
     Any module at `mod/<author>/<repo>/path/` is reachable as:
 
-    ```
+    ```txt
     #/author/repo/path  →  /mod/author/repo/path/view.html
     ```
 
@@ -100,7 +100,7 @@ Extension seams decouple composition points from their implementations. A module
 
 The runtime resolves that seam by loading all files that match:
 
-```
+```txt
 mod/<author>/<repo>/ext/html/some/path/*.html
 ```
 
@@ -116,6 +116,7 @@ Extension files should stay thin. They typically just mount the real component f
 | `_core/router/shell_end` | router | Bottom of the authenticated app shell |
 | `page/router/route/start` | router | Before route content |
 | `page/router/route/end` | router | After route content |
+| `page/router/overlay/start` | router | Start of floating overlay layer (above route content) |
 | `page/router/overlay/end` | router | Floating overlay surfaces (e.g. browser windows) |
 | `_core/onscreen_menu/items` | onscreen_menu | Feature-contributed dropdown menu items |
 | `_core/onscreen_menu/bar_start` | onscreen_menu | Left header bar — target for route-owned injected controls |
@@ -154,7 +155,7 @@ This is how `_core/dashboard`, `_core/spaces`, and `_core/time_travel` contribut
 
 Behavior seams use `space.extend` to wrap a function and expose `/start` and `/end` hook points. Hook files live at:
 
-```
+```txt
 mod/<author>/<repo>/ext/js/<extension-point>/*.js
 ```
 
@@ -258,7 +259,7 @@ All first-party modules live under `app/L0/_all/mod/_core/`:
 
 Users and groups contribute module overrides by placing files at the appropriate layer root. A user can override any module file by placing a same-path replacement under their `L2/<username>/mod/` folder. Group managers do the same under `L1/<group>/mod/`. The backend resolves the highest accessible layer that contains the requested path.
 
-```
+```txt
 L0/_all/mod/_core/agent/view.html   ← firmware default
 L1/mygroup/mod/_core/agent/view.html  ← group override (if accessible)
 L2/alice/mod/_core/agent/view.html    ← user override (highest priority)

@@ -1,7 +1,7 @@
 ---
 title: "Layered Customware: L0, L1, and L2 in Space Agent"
 sidebarTitle: "Layers"
-description: "How Space Agent's three-layer model separates firmware from group and user customware, including storage layout, permission rules, and the CUSTOMWARE_PATH relocation contract."
+description: "How Space Agent's three-layer model separates firmware from customware: storage layout, permission rules, and the CUSTOMWARE_PATH relocation contract."
 ---
 
 Space Agent organizes all application code and user data into three logical layers: L0, L1, and L2. This layered model is what lets the same `/mod/...` URL resolve to different implementations for different users and groups, and it is what makes the admin shell firmware-only while the main app shell reflects per-user and per-group customizations. Understanding layers is foundational to understanding how modules, skills, and settings work throughout the platform.
@@ -9,13 +9,13 @@ Space Agent organizes all application code and user data into three logical laye
 ## The Three Layers
 
 <CardGroup cols={3}>
-  <Card title="L0 — Firmware" icon="microchip">
+  <Card title="L0 — Firmware" icon="microchip" href="concepts/architecture">
     Immutable repo-owned code. Nobody writes L0 at runtime. Changes arrive through software updates only.
   </Card>
-  <Card title="L1 — Group Customware" icon="users">
+  <Card title="L1 — Group Customware" icon="users" href="concepts/layers-and-customware">
     Per-group customizations. A user may write to `L1/<group>/` only if they manage that group. `_admin` members may write any L1 path.
   </Card>
-  <Card title="L2 — User Customware" icon="user">
+  <Card title="L2 — User Customware" icon="user" href="concepts/layers-and-customware">
     Per-user customizations. Each user writes to their own `L2/<username>/`. `_admin` members may write any L2 path.
   </Card>
 </CardGroup>
@@ -143,10 +143,10 @@ managing_groups:
 ## Special Groups
 
 <CardGroup cols={2}>
-  <Card title="_all" icon="globe">
+  <Card title="_all" icon="globe" href="concepts/layers-and-customware">
     Every authenticated user belongs to `_all`. L0 firmware lives under `L0/_all/` and is readable by everyone.
   </Card>
-  <Card title="_admin" icon="shield">
+  <Card title="_admin" icon="shield" href="concepts/layers-and-customware">
     Members of `_admin` can write any L1 and L2 path and access the `/admin` firmware shell.
   </Card>
 </CardGroup>

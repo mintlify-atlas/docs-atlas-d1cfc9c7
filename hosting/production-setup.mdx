@@ -1,5 +1,5 @@
 ---
-title: "Production Setup for Self-Hosting Space Agent"
+title: "Production Setup: Self-Hosting Space Agent on a Server"
 sidebarTitle: "Production Setup"
 description: "Step-by-step guide to deploying Space Agent on a production server with CUSTOMWARE_PATH isolation, multi-process workers, and zero-downtime supervision."
 ---
@@ -139,7 +139,9 @@ Running Space Agent in production is straightforward once you understand its two
 
 ### CUSTOMWARE_PATH and update safety
 
-When `CUSTOMWARE_PATH` is set, the logical paths resolve as follows:
+`CUSTOMWARE_PATH` defaults to an empty string. When it is empty, all writable L1 and L2 state lives **inside** the source checkout at `app/L1/` and `app/L2/`. That is fine for local development or a single-person installation, but it means an update that replaces the source checkout directory would touch user data. For any server where updates matter, always point `CUSTOMWARE_PATH` to a directory outside the checkout before creating users.
+
+When `CUSTOMWARE_PATH` is set to an absolute path, the logical paths resolve as follows:
 
 | Logical path | On-disk location |
 |---|---|

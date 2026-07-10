@@ -1,7 +1,7 @@
 ---
 title: "Space Agent Configuration: Runtime Parameters and .env"
 sidebarTitle: "Configuration"
-description: "Complete reference for every Space Agent runtime parameter, how to read and write them with get and set, and the four-level resolution order that governs their values."
+description: "Complete reference for all 14 Space Agent runtime parameters, how to read and write them with get and set, and the four-level resolution order."
 ---
 
 Space Agent's runtime behavior is controlled by a set of named parameters defined in `commands/params.yaml`. These parameters can be read, written, and overridden at multiple levels — a clear precedence order decides which value wins at startup. The `get` and `set` commands manage the project `.env` file, which sits in the middle of that hierarchy.

@@ -116,15 +116,17 @@ node space group remove team-red user alice --manager
 The permission model is enforced server-side by `server/lib/customware/file_access.js` on every request. There are no client-controlled overrides.
 
 <CardGroup cols={2}>
-  <Card title="What users can read" icon="eye">
+  <Card title="What users can read" icon="eye" href="hosting/security">
     - Their own `L2/<username>/` tree
     - Any `L0/<group>/` root for groups they belong to
     - Any `L1/<group>/` root for groups they belong to
+
   </Card>
-  <Card title="What users can write" icon="pen">
+  <Card title="What users can write" icon="pen" href="hosting/security">
     - Only their own `L2/<username>/...`
     - `L1/<group-id>/...` if they are a manager of that group
     - Any L1 or L2 path if they are in `_admin`
+
   </Card>
 </CardGroup>
 
@@ -176,7 +178,7 @@ Guest accounts allow anonymous visitors to create temporary sessions from the lo
 
 ### Enabling guest accounts
 
-Guest account creation requires both `ALLOW_GUEST_USERS=true` and `LOGIN_ALLOWED=true`:
+`ALLOW_GUEST_USERS` defaults to `false`. Guest account creation requires both `ALLOW_GUEST_USERS=true` and `LOGIN_ALLOWED=true`:
 
 ```bash
 node space set ALLOW_GUEST_USERS=true
@@ -209,7 +211,7 @@ When a user folder is at or above the cap, only mutations that reduce its size (
 
 ## Cloud Sharing
 
-Space Agent supports hosted cloud-share uploads, allowing users to publish and share their spaces with a link.
+Space Agent supports hosted cloud-share uploads, allowing users to publish and share their spaces with a link. `CLOUD_SHARE_ALLOWED` defaults to `false`.
 
 ```bash
 # Enable this server to receive hosted cloud-share uploads

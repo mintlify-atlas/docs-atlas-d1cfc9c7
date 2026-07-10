@@ -1,7 +1,7 @@
 ---
 title: "Space Agent Server API: Overview and Authentication"
 sidebarTitle: "Overview"
-description: "A complete reference to the Space Agent server API: endpoint groups, the space_session cookie auth model, single-user mode, the fetch proxy, and the health endpoint."
+description: "Space Agent server API reference: endpoint groups, the space_session cookie auth model, single-user mode, the fetch proxy, and the health endpoint."
 ---
 
 The Space Agent server exposes a structured REST-style API under `/api/<endpoint>`. Nearly every endpoint accepts a JSON body via `POST` and requires a valid session cookie. This page explains how the API is organised, how authentication works, and which endpoint families you can explore in the rest of this section.
@@ -63,7 +63,8 @@ curl -s https://your-space-agent.example/api/health
 {
   "ok": true,
   "name": "space-agent-server",
-  "browserAppUrl": "https://your-space-agent.example"
+  "browserAppUrl": "https://your-space-agent.example",
+  "user": null
 }
 ```
 
@@ -92,14 +93,14 @@ Use `/api/health` in readiness probes and load-balancer health checks. It never 
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/api/file_read` | POST | Read one or multiple files |
+| `/api/file_read` | GET, POST | Read one or multiple files |
 | `/api/file_write` | POST | Write or mutate a file |
-| `/api/file_list` | POST | List directory contents |
+| `/api/file_list` | GET, POST | List directory contents |
 | `/api/file_delete` | POST | Delete a file or folder |
 | `/api/file_move` | POST | Move or rename a path |
 | `/api/file_copy` | POST | Copy a file or folder |
-| `/api/file_info` | POST | Get metadata for a path |
-| `/api/file_paths` | POST | Resolve glob patterns across layers |
+| `/api/file_info` | GET, POST | Get metadata for a path |
+| `/api/file_paths` | GET, POST | Resolve glob patterns across layers |
 | `/api/folder_download` | GET | Download a folder as a ZIP attachment |
 
 ### Module endpoints
@@ -123,17 +124,17 @@ Use `/api/health` in readiness probes and load-balancer health checks. It never 
 | `/api/password_change` | POST | Change password and clear sessions |
 | `/api/guest_create` | POST | Create a guest account |
 | `/api/user_crypto_bootstrap` | POST | Bootstrap or recover browser crypto state |
-| `/api/user_crypto_session_key` | POST | Derive session-scoped wrapping key |
-| `/api/password_generate` | POST | Generate a strong random password |
+| `/api/user_crypto_session_key` | GET | Derive session-scoped wrapping key |
+| `/api/password_generate` | POST | Seal a password into a backend verifier envelope |
 | `/logout` | GET | Clear cookie and redirect to `/login` |
 
 ### Git history endpoints
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/api/git_history_list` | POST | List commits for a layer path |
-| `/api/git_history_diff` | POST | Get a file diff for a commit |
-| `/api/git_history_preview` | POST | Preview a rollback or revert |
+| `/api/git_history_list` | GET, POST | List commits for a layer path |
+| `/api/git_history_diff` | GET, POST | Get a file diff for a commit |
+| `/api/git_history_preview` | GET, POST | Preview a rollback or revert |
 | `/api/git_history_rollback` | POST | Hard-reset HEAD to a past commit |
 | `/api/git_history_revert` | POST | Create an inverse commit |
 
@@ -146,13 +147,6 @@ Use `/api/health` in readiness probes and load-balancer health checks. It never 
 | `/api/cloud_share_download` | GET | Download stored share ZIP bytes |
 | `/api/cloud_share_clone` | POST | Clone a share into a new guest account |
 | `/api/space_import` | POST | Import a space ZIP (authenticated) |
-
-### Crypto endpoints
-
-| Endpoint | Method | Description |
-|---|---|---|
-| `/api/user_crypto_bootstrap` | POST | Bootstrap or recover per-user encryption state |
-| `/api/user_crypto_session_key` | POST | Return session-scoped localStorage wrapping key |
 
 ## Error Handling
 

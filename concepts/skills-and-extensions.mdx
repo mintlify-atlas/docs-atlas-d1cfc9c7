@@ -1,7 +1,7 @@
 ---
 title: "Skills and Extensions: Extending Space Agent with SKILL.md"
 sidebarTitle: "Skills"
-description: "How SKILL.md files give the agent on-demand capabilities, how context tags gate skill visibility, and how HTML and JS extension anchors let modules compose into the framework."
+description: "How SKILL.md files give the agent on-demand capabilities, how context tags gate skill visibility, and how HTML and JS extension anchors enable composition."
 ---
 
 Skills are the primary mechanism for giving the Space Agent on-demand capabilities. A skill is a plain Markdown file (`SKILL.md`) that the agent can load into its prompt context at runtime. Each skill file lives inside a module's `ext/skills/` folder, carries YAML frontmatter that controls when and how it appears, and can reference small browser-side JavaScript helpers via stable `/mod/...` imports. Skills keep the base prompt lean while making deep, task-specific guidance available exactly when it is needed.
@@ -83,37 +83,37 @@ Context tags are emitted by `<x-context>` elements in mounted DOM. The framework
 Space Agent ships a set of first-party top-level skills in `_core/skillset/`:
 
 <CardGroup cols={2}>
-  <Card title="development" icon="code">
+  <Card title="development" icon="code" href="concepts/skills-and-extensions">
     Frontend development router. Always included; not tag-gated. Stays concise but keeps one visible subsection per nested development skill for fast follow-up routing.
   </Card>
-  <Card title="browser-manager" icon="window">
+  <Card title="browser-manager" icon="window" href="app/browser-api">
     Browser window management for the overlay. Auto-loads on `onscreen` surfaces. Covers opening and closing stand-alone browser windows via the numeric-id `space.browser` helpers.
   </Card>
-  <Card title="browser-control" icon="computer-mouse">
+  <Card title="browser-control" icon="computer-mouse" href="app/browser-api">
     In-browser page automation. Auto-loads when `browser:open` is present. Teaches `space.browser` navigation, DOM inspection, typed ref boxes, and ref-targeted actions.
   </Card>
-  <Card title="memory" icon="brain">
+  <Card title="memory" icon="brain" href="introduction">
     Prompt-include-backed user memory. Auto-loaded into system prompts. Standardizes `~/memory/behavior.system.include.md` and `~/memory/memories.transient.include.md`.
   </Card>
-  <Card title="file-download" icon="download">
+  <Card title="file-download" icon="download" href="api/files">
     File download guidance for the overlay. Requires the `onscreen` tag.
   </Card>
-  <Card title="pdf-report" icon="file-pdf">
+  <Card title="pdf-report" icon="file-pdf" href="concepts/skills-and-extensions">
     Generic HTML/CSS-to-PDF pipeline. Imports `/mod/_core/skillset/ext/skills/pdf-report/pdf-report.js` for the structured report builder and download wrappers.
   </Card>
-  <Card title="spaces" icon="grid-2">
+  <Card title="spaces" icon="grid-2" href="concepts/spaces-and-widgets">
     Space selection and `space.yaml` editing. Auto-loaded unconditionally. Covers opening, creating, removing, and editing spaces.
   </Card>
-  <Card title="space-widgets" icon="layout-grid">
+  <Card title="space-widgets" icon="layout-grid" href="concepts/spaces-and-widgets">
     Widget authoring inside an open Space. Auto-loads only when `space:open` is present. Teaches the staged `readWidget → patchWidget → renderWidget` flow.
   </Card>
-  <Card title="screenshots" icon="camera">
+  <Card title="screenshots" icon="camera" href="concepts/skills-and-extensions">
     Page screenshot helper. Lazy-loads the vendored `html2canvas@1.4.1` bundle from `/mod/_core/skillset/vendor/html2canvas.min.js` — no CDN required.
   </Card>
-  <Card title="user-management" icon="users-gear">
+  <Card title="user-management" icon="users-gear" href="cli/user-and-group">
     User management guidance for the overlay. Requires the `onscreen` tag.
   </Card>
-  <Card title="documentation" icon="book">
+  <Card title="documentation" icon="book" href="concepts/skills-and-extensions">
     Carries the compact docs map directly in its body. Load this first for broad orientation, then use the documentation helper for focused reads.
   </Card>
 </CardGroup>

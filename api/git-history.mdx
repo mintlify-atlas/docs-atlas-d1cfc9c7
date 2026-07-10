@@ -1,7 +1,7 @@
 ---
-title: "Git History API: Time Travel for Writable Layers"
+title: "Git History API: Time Travel for App Layer History"
 sidebarTitle: "Git History"
-description: "Reference for Space Agent git history endpoints: listing commits, diffing files, previewing rollbacks and reverts, and safely travelling through layer history."
+description: "Space Agent git history endpoints: list commits, diff files, preview rollbacks and reverts, and safely travel backwards or forwards through layer history."
 ---
 
 Space Agent maintains an automatic local Git repository for every writable layer owner root — each `L1/<group>/` and `L2/<user>/` directory. Changes are committed automatically after a period of write quietness (10 seconds by default). The Git History API gives you programmatic access to that history: you can browse commits, inspect diffs, preview what a rollback or revert would change, and then execute the operation.
@@ -39,9 +39,9 @@ All history endpoints accept a `path` that identifies the owner root whose Git h
 
 ---
 
-## POST /api/git_history_list
+## GET or POST /api/git_history_list
 
-Lists commits for an owner root, newest first. Returns commit metadata and per-commit file action lists without loading patch bodies. Supports pagination and optional filtering by changed file path.
+Lists commits for an owner root, newest first. Returns commit metadata and per-commit file action lists without loading patch bodies. Supports pagination and optional filtering by changed file path. Accepts both `GET` (with query params) and `POST` (with a JSON body).
 
 ### Request
 
@@ -113,9 +113,9 @@ Lists commits for an owner root, newest first. Returns commit metadata and per-c
 
 ---
 
-## POST /api/git_history_diff
+## GET or POST /api/git_history_diff
 
-Returns the unified diff patch for a single file within a specific commit. Requires read permission on the owner root. This endpoint is read-only and does not modify any state.
+Returns the unified diff patch for a single file within a specific commit. Requires read permission on the owner root. This endpoint is read-only and does not modify any state. Accepts both `GET` (with query params) and `POST` (with a JSON body).
 
 ### Request
 
@@ -157,9 +157,9 @@ Returns the unified diff patch for a single file within a specific commit. Requi
 
 ---
 
-## POST /api/git_history_preview
+## GET or POST /api/git_history_preview
 
-Previews the impact of a rollback (`"travel"`) or revert operation before committing to it. Returns the list of files that would be affected. When `filePath` is supplied, also returns the operation-specific diff patch for that file. Requires **write** permission on the owner root.
+Previews the impact of a rollback (`"travel"`) or revert operation before committing to it. Returns the list of files that would be affected. When `filePath` is supplied, also returns the operation-specific diff patch for that file. Requires **write** permission on the owner root. Accepts both `GET` (with query params) and `POST` (with a JSON body).
 
 Use this endpoint to populate a confirmation UI before calling `git_history_rollback` or `git_history_revert`.
 

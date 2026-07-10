@@ -1,7 +1,7 @@
 ---
-title: "Securing a Self-Hosted Space Agent Installation"
+title: "Security Hardening for a Self-Hosted Space Agent Server"
 sidebarTitle: "Security"
-description: "Configure backend auth secrets, harden network exposure, isolate user data with CUSTOMWARE_PATH, and protect admin access for a production Space Agent server."
+description: "Configure auth secrets, harden network exposure, isolate user data with CUSTOMWARE_PATH, and protect admin access for a self-hosted Space Agent server."
 ---
 
 Space Agent's security model separates concerns cleanly: backend secrets live outside the logical app tree, session cookies are `HttpOnly` and `SameSite=Strict`, user auth files are sealed with server-held keys that are never stored in the app tree, and Git-backed history is designed so a rollback can never restore old credentials. This page covers what to configure and what to avoid before exposing your server to the internet.
@@ -65,7 +65,7 @@ node space set HOST=0.0.0.0
 node space set PORT=3000
 ```
 
-A minimal nginx location block:
+A minimal nginx location block (illustrative example — adapt to your own proxy setup):
 
 ```nginx
 location / {
@@ -94,23 +94,25 @@ The public `/login` shell stays available but shows a "Login is disabled" messag
 
 ## CUSTOMWARE_PATH Isolation
 
-Keeping user and group data outside the source checkout is a critical security and operational practice.
+`CUSTOMWARE_PATH` defaults to an empty string, which means writable L1 and L2 state lives **inside** the source checkout at `app/L1/` and `app/L2/`. For any production server, always set this to an absolute path outside the checkout before creating users. Keeping user and group data separate from the application code is a critical security and operational practice — it ensures that source updates never touch user credentials or workspace files.
 
 ```bash
 node space set CUSTOMWARE_PATH=/srv/space/customware
 ```
 
 <CardGroup cols={2}>
-  <Card title="What lives in CUSTOMWARE_PATH" icon="folder-open">
+  <Card title="What lives in CUSTOMWARE_PATH" icon="folder-open" href="hosting/production-setup">
     - `L1/<group>/` — group configuration and shared modules
     - `L2/<username>/` — user workspaces, auth files, module trees
     - `share/spaces/` — hosted cloud-share archives (when enabled)
+
   </Card>
-  <Card title="What stays in the source checkout" icon="code">
+  <Card title="What stays in the source checkout" icon="code" href="concepts/layers-and-customware">
     - `app/L0/` — firmware (read-only)
     - `server/` — server runtime code
     - `commands/` — CLI commands
     - `.env` — parameter configuration
+
   </Card>
 </CardGroup>
 

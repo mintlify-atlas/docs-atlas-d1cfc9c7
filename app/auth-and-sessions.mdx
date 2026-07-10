@@ -29,16 +29,16 @@ On disk these paths resolve to `app/L2/...` by default, or to `CUSTOMWARE_PATH/L
 The backend auth keys are never stored in the logical app tree:
 
 <CardGroup cols={2}>
-  <Card title="SPACE_AUTH_PASSWORD_SEAL_KEY" icon="key">
+  <Card title="SPACE_AUTH_PASSWORD_SEAL_KEY" icon="key" href="hosting/security">
     Seals and unseals SCRAM password verifier envelopes.
   </Card>
-  <Card title="SPACE_AUTH_SESSION_HMAC_KEY" icon="key">
+  <Card title="SPACE_AUTH_SESSION_HMAC_KEY" icon="key" href="hosting/security">
     Signs and verifies session records in `meta/logins.json`. Also used to derive the `userCrypto` session wrapping key.
   </Card>
-  <Card title="SPACE_AUTH_DATA_DIR" icon="folder">
+  <Card title="SPACE_AUTH_DATA_DIR" icon="folder" href="hosting/security">
     Override root for local auth key storage and per-user `userCrypto` server shares.
   </Card>
-  <Card title="server/data/auth_keys.json" icon="file">
+  <Card title="server/data/auth_keys.json" icon="file" href="hosting/security">
     Local fallback when `SPACE_AUTH_DATA_DIR` is unset. This file is gitignored.
   </Card>
 </CardGroup>

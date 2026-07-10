@@ -1,7 +1,7 @@
 ---
 title: "Space Agent: The AI Agent That Reshapes Its Own Interface"
 sidebarTitle: "Introduction"
-description: "Space Agent is a browser-first AI agent platform that rebuilds its own UI as you work — running in the frontend layer with modular, Git-backed, token-efficient architecture."
+description: "Space Agent is a browser-first AI agent that reshapes its own UI as you work, with a modular, Git-backed, token-efficient, layered architecture."
 ---
 
 Space Agent is a browser-first AI agent platform where the agent doesn't just answer questions — it actively reshapes the interface around you. Ask for a new page, a widget, or an entire workflow and the agent can build it directly into the running workspace while you work, extending your Space toward whatever you can imagine. Created by [Agent Zero](https://agent-zero.ai), Space Agent runs in the browser layer itself, giving the agent direct access to the same framework, modules, and UI it is reshaping.
@@ -11,16 +11,16 @@ Space Agent is a browser-first AI agent platform where the agent doesn't just an
 Unlike traditional AI assistants confined to a fixed chat interface, Space Agent lives in the frontend runtime. Whether you open it in a browser tab or through the desktop app, the agent can work directly with the same framework and UI it modifies — no round-trips to a separate backend required for most operations.
 
 <CardGroup cols={2}>
-  <Card title="Agent Reshapes the UI" icon="wand-magic-sparkles" href="#the-agent-lives-in-the-frontend">
+  <Card title="Agent Reshapes the UI" icon="wand-magic-sparkles" href="/concepts/spaces-and-widgets">
     The agent builds pages, tools, and widgets straight into the running workspace as you work — the interface is never fixed.
   </Card>
-  <Card title="Browser-First Runtime" icon="browser" href="#browser-first-architecture">
+  <Card title="Browser-First Runtime" icon="browser" href="/concepts/architecture">
     Application logic lives in the browser layer. The Node.js server is thin infrastructure for auth, APIs, module delivery, and fetch proxying.
   </Card>
-  <Card title="SKILL.md Capabilities" icon="file-lines" href="#text-based-skills">
+  <Card title="SKILL.md Capabilities" icon="file-lines" href="/concepts/skills-and-extensions">
     New agent capabilities can live in plain-text `SKILL.md` files the agent can write and extend itself — no redeployment needed.
   </Card>
-  <Card title="Token-Efficient Execution" icon="bolt" href="#token-efficient-execution">
+  <Card title="Token-Efficient Execution" icon="bolt" href="/concepts/layers-and-customware">
     No bulky tool-call JSON. The agent stays in plain text and plain JavaScript inside the same message when action is needed.
   </Card>
 </CardGroup>
@@ -100,10 +100,10 @@ The core stays small. Most of Space Agent is built from modular pieces — Space
   <Card title="Deployment" icon="cloud-arrow-up" href="/deployment">
     Desktop app, personal server, and production team deployment — all three modes explained.
   </Card>
-  <Card title="CLI Reference" icon="terminal" href="https://github.com/agent0ai/space-agent/blob/main/commands/params.yaml">
-    Full runtime parameter schema with types, allowed values, and defaults.
+  <Card title="CLI Reference" icon="terminal" href="/cli/overview">
+    Full command surface with built-in help for each command, runtime parameter schema, types, and defaults.
   </Card>
-  <Card title="GitHub Repository" icon="github" href="https://github.com/agent0ai/space-agent">
-    Browse the source, open issues, and follow releases on GitHub.
+  <Card title="Architecture Overview" icon="diagram-project" href="/concepts/architecture">
+    Explore the browser-first runtime model, server surfaces, and how the layers connect.
   </Card>
 </CardGroup>

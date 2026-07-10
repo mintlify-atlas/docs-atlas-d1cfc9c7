@@ -1,7 +1,7 @@
 ---
 title: "Space Agent Architecture: Browser-First AI Runtime"
 sidebarTitle: "Architecture"
-description: "How Space Agent's browser-first design works: entry files, runtime surfaces, request routing order, and the frontend boot sequence from server shell to Alpine."
+description: "How Space Agent's browser-first design works: entry files, runtime surfaces, request routing order, and the frontend boot sequence from shell to Alpine."
 ---
 
 Space Agent is built around a single guiding principle: the browser is the primary runtime, and the server is thin infrastructure. Agent orchestration, prompt construction, tool execution, state management, and optimistic UX all live in `app/`—the frontend. The server exists to deliver page shells, handle authentication, serve modules, expose narrow APIs, and proxy outbound fetches. New behavior belongs in the frontend unless a backend boundary is required for security, shared-data integrity, cross-user isolation, or runtime stability.
@@ -16,7 +16,9 @@ Every piece of the runtime has a clear owner. The table below maps each major en
 | `commands/serve.js` | Runtime startup command and launch-time parameter overrides |
 | `commands/supervise.js` | Production-ready zero-downtime supervisor for source-checkout auto-updates |
 | `server/server.js` + `server/app.js` | Creates and starts the local HTTP runtime |
+| `server/jobs/` | Primary-owned periodic maintenance jobs |
 | `server/router/router.js` | Defines exact request ordering across all URL namespaces |
+| `server/pages/*.html` | Server-owned page shells for `/`, `/admin`, `/login`, and `/enter` |
 | `app/L0/_all/mod/_core/framework/js/initFw.js` | Frontend bootstrap; installs the runtime on framework-backed pages |
 | `app/L0/_all/mod/_core/router/` | Authenticated root app shell for `/` |
 | `app/L0/_all/mod/_core/onscreen_agent/` | Floating routed overlay agent |
@@ -100,22 +102,22 @@ Once the server delivers a page shell, the frontend takes over through a defined
 Framework boot publishes the shared runtime at `globalThis.space`. All first-party modules access server APIs, routing, skill loading, and cross-feature helpers through this namespace rather than through direct imports or private internals.
 
 <CardGroup cols={2}>
-  <Card title="space.api" icon="server">
+  <Card title="space.api" icon="server" href="api/overview">
     Authenticated backend API client helpers, including file reads, identity, and optional Git history APIs.
   </Card>
-  <Card title="space.router" icon="route">
+  <Card title="space.router" icon="route" href="app/modules-and-routing">
     Router helper surface on routed app pages; also available as Alpine `$router`.
   </Card>
-  <Card title="space.skills" icon="puzzle-piece">
+  <Card title="space.skills" icon="puzzle-piece" href="concepts/skills-and-extensions">
     Skill discovery and on-demand loading with `space.skills.load("skill/path")`.
   </Card>
-  <Card title="space.current / space.spaces" icon="grid-2">
+  <Card title="space.current / space.spaces" icon="grid-2" href="concepts/spaces-and-widgets">
     Spaces and widget helper surfaces for the currently open space and cross-space CRUD.
   </Card>
-  <Card title="space.browser" icon="browser">
+  <Card title="space.browser" icon="browser" href="app/browser-api">
     Top-level numeric-id runtime API for registered browser surfaces and popup windows.
   </Card>
-  <Card title="space.onscreenAgent" icon="message-bot">
+  <Card title="space.onscreenAgent" icon="message-bot" href="introduction">
     Overlay display control, normal prompt submission, and guarded preset-button prompt submission.
   </Card>
 </CardGroup>

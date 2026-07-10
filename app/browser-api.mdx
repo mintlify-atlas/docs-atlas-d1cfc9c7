@@ -1,5 +1,5 @@
 ---
-title: "space.* Browser Runtime API Reference"
+title: "Browser Runtime API Reference for globalThis.space"
 sidebarTitle: "Browser API"
 description: "Complete reference for the globalThis.space runtime installed by initFw.js, covering API helpers, utilities, browser control, and cross-feature namespaces."
 ---
@@ -47,10 +47,15 @@ Every framework-backed page in Space Agent boots through `/mod/_core/framework/j
 </ResponseField>
 
 ```js
-const { username, groups, managedGroups } = await space.api.userSelfInfo();
+const { username, fullName, groups, managedGroups, sessionId, userCryptoKeyId, userCryptoState } =
+  await space.api.userSelfInfo();
 const isAdmin = groups.includes('_admin');
 const writableGroups = managedGroups;
 ```
+
+<Note>
+`sessionId`, `userCryptoKeyId`, and `userCryptoState` are returned at runtime even though they do not appear in the base `SpaceUserSelfInfo` TypeScript type. Use them when binding the `userCrypto` session or checking encryption state.
+</Note>
 
 ### File Operations
 
@@ -316,10 +321,10 @@ Navigation helpers wait for an observed browser-side navigation or loading trans
 
 ### Content Inspection
 
-<ResponseField name="space.browser.content(id, selector?)" type="Promise<SpaceBrowserCaptureResult>">
-  Returns a human-readable typed-ref snapshot of the page. Non-visible content (`hidden`, `aria-hidden`, `display:none`, `visibility:hidden`, `opacity:0`, etc.) is omitted. Output uses compact typed-ref boxes:
+<ResponseField name="space.browser.content(id, options?)" type="Promise<SpaceBrowserCaptureResult>">
+  Returns a human-readable typed-ref snapshot of the page. Non-visible content (`hidden`, `aria-hidden`, `display:none`, `visibility:hidden`, `opacity:0`, etc.) is omitted. Pass `{ selector }` or `{ selectors: [...] }` in `options` to scope the read to a CSS selector. Output uses compact typed-ref boxes:
 
-  ```
+  ```txt
   [button 5] Submit
   [input text 12] Search placeholder=Query value=ethereum
   [checked checkbox 7] Email updates
@@ -329,8 +334,8 @@ Navigation helpers wait for an observed browser-side navigation or loading trans
   ```
 </ResponseField>
 
-<ResponseField name="space.browser.dom(id, selector?)" type="Promise<SpaceBrowserCaptureResult>">
-  Raw DOM snapshot for debugging. Both `content` and `dom` accept either `selector` or `selectors` (array) for scoped reads.
+<ResponseField name="space.browser.dom(id, options?)" type="Promise<SpaceBrowserCaptureResult>">
+  Raw DOM snapshot for debugging. Both `content` and `dom` accept either `{ selector }` or `{ selectors: [...] }` in the options object for scoped reads.
 </ResponseField>
 
 <ResponseField name="space.browser.detail(id, ref)" type="Promise<SpaceBrowserDetailResult>">
@@ -344,9 +349,9 @@ Navigation helpers wait for an observed browser-side navigation or loading trans
 
 ### Reference-Targeted Actions
 
-All ref-targeted actions return `{ action, state }` where `action` carries visible-effect flags.
+All ref-targeted actions return `{ action, state }` where `action.status` carries visible-effect flags (`SpaceBrowserActionStatus`) and `state` is the settled `SpaceBrowserWindowState` snapshot.
 
-<ResponseField name="action status flags" type="SpaceBrowserActionStatus">
+<ResponseField name="action.status flags" type="SpaceBrowserActionStatus">
   <Expandable title="Effect flags">
     <ResponseField name="reacted" type="boolean">The element reacted to the action.</ResponseField>
     <ResponseField name="noObservedEffect" type="boolean">No visible change was detected.</ResponseField>
@@ -354,12 +359,15 @@ All ref-targeted actions return `{ action, state }` where `action` carries visib
     <ResponseField name="domChanged" type="boolean">DOM structure changed after the action.</ResponseField>
     <ResponseField name="navigated" type="boolean">A page navigation was triggered.</ResponseField>
     <ResponseField name="valueChanged" type="boolean">An input value changed.</ResponseField>
+    <ResponseField name="nearbyTextChanged" type="boolean">Nearby visible text changed after the action.</ResponseField>
+    <ResponseField name="descriptorChanged" type="boolean">The element's descriptor or label changed.</ResponseField>
   </Expandable>
 </ResponseField>
 
 ```js
 // Click a button by ref number from content()
 const { action, state } = await space.browser.click(1, 5);
+if (action.status?.noObservedEffect) console.warn('Click had no visible effect');
 
 // Type into an input
 const { action, state } = await space.browser.type(1, 12, 'search query');

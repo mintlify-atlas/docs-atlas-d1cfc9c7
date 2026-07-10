@@ -1,7 +1,7 @@
 ---
 title: "Spaces and Widgets: Persistent AI Workspaces"
 sidebarTitle: "Spaces"
-description: "How Spaces work as persistent widget canvases per user, their file storage layout, agent interaction helpers, context tags, onboarding, and the share modal."
+description: "How Spaces work as persistent widget canvases, their file storage layout, agent interaction helpers, context tags, onboarding flow, and the share modal."
 ---
 
 A Space is a persistent, named canvas of widgets that belongs to a single user. Unlike a route or a view, a Space survives page reloads and sessions — it is a real set of files stored under the authenticated user's home directory. Each Space can contain multiple widgets, each with its own renderer, metadata, and optionally its own data files and shared scripts. The agent works with Spaces and widgets through a staged tool workflow, reading and patching widget source across turns rather than all at once.
@@ -32,10 +32,10 @@ Widget source is **YAML-first**. Legacy `widgets/*.js` files are treated as migr
 The `_core/spaces` module publishes two helper surfaces on `globalThis.space`:
 
 <CardGroup cols={2}>
-  <Card title="space.current" icon="grid-2">
+  <Card title="space.current" icon="grid-2" href="concepts/spaces-and-widgets">
     Helpers for the **currently open** space: list, read, patch, render, reload, reposition, and remove widgets.
   </Card>
-  <Card title="space.spaces" icon="layer-group">
+  <Card title="space.spaces" icon="layer-group" href="concepts/spaces-and-widgets">
     Helpers for **cross-space CRUD**: create, open, duplicate, remove spaces, and lower-level widget storage operations.
   </Card>
 </CardGroup>
@@ -50,8 +50,13 @@ space.current.patchWidget(widgetId, { ... })
 space.current.renderWidget({ id, name, cols, rows, metadata?, renderer })
 space.current.reload(options?)
 space.current.reloadWidget(widgetId)
+space.current.reposition(options?)
 space.current.removeWidget(...)
+space.current.removeWidgets(...)
+space.current.removeAllWidgets()
 space.current.rearrange()
+space.current.repairLayout()
+space.current.toggleWidgets(...)
 ```
 
 Frequently used `space.spaces` helpers:
@@ -62,7 +67,11 @@ space.spaces.createSpace(...)
 space.spaces.openSpace(spaceId, options?)
 space.spaces.duplicateSpace(...)
 space.spaces.removeSpace(...)
+space.spaces.repositionCurrentSpace(options?)
+space.spaces.reloadCurrentSpace(options?)
 space.spaces.upsertWidget({ ..., metadata? })
+space.spaces.upsertWidgets({ widgets, ... })
+space.spaces.patchWidget(...)
 space.spaces.renderWidget(...)
 space.spaces.openShareModal(options?)
 ```
@@ -168,7 +177,7 @@ The Share button on an open Space opens a modal with local and optionally hosted
   Always available. Validates through the backend import endpoint. If the current space already has content, the modal asks whether to overwrite it or import the archive as a new `imported-N` space.
 </Accordion>
 
-<Accordion title="Cloud Share (when CLOUD_SHARE_ALLOWED=true)">
+<Accordion title="Cloud Share (when CLOUD_SHARE_URL is set)">
   When `CLOUD_SHARE_URL` resolves to a base URL, the modal shows a hosted-share panel first. It fetches the current Space ZIP, optionally encrypts it in the browser with a password using the `share-crypto` helper, uploads it to the receiver, and returns a shareable link in an inline copy field.
 </Accordion>
 

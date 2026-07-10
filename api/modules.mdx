@@ -1,7 +1,7 @@
 ---
-title: "Module API: List, Install, and Remove App Modules"
+title: "Module API: List, Install, Remove, and Inspect Modules"
 sidebarTitle: "Modules"
-description: "Reference for Space Agent module endpoints: listing installed modules, installing from Git, removing modules, reading module info, and loading HTML or JS extensions."
+description: "Space Agent module endpoints: list modules, install from a Git URL, remove modules, inspect module info, and resolve HTML and JS extension anchor points."
 ---
 
 Modules are the primary extension mechanism in Space Agent. Each module lives at a logical path of the form `mod/<author>/<repo>/` within one of the app layers. The module API lets you discover, install, and remove modules, and lets the frontend resolve HTML and JavaScript extension anchor points. All module endpoints delegate to `server/lib/customware/module_manage.js`.
@@ -85,7 +85,7 @@ Installs a module from a public or authenticated Git repository into the target 
 </ParamField>
 
 <ParamField body="repoUrl" type="string" required>
-  Git repository URL to clone. Also accepted as `repo_url` or `repositoryUrl`.
+  Git repository URL to clone. Also accepted as `repo_url`, `repositoryUrl`, or `repository_url`.
 </ParamField>
 
 <ParamField body="commit" type="string">

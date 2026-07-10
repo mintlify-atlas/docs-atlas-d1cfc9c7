@@ -1,7 +1,7 @@
 ---
-title: "Space Agent CLI: All Commands at a Glance"
+title: "Space Agent CLI Overview: All Commands at a Glance"
 sidebarTitle: "Overview"
-description: "A complete reference for every Space Agent CLI command, from the entry point and command discovery mechanism to quick-reference usage for all nine commands."
+description: "A complete reference for every Space Agent CLI command, covering the entry point, command discovery, and quick-reference usage for all nine commands."
 ---
 
 The Space Agent CLI lives in a single entry file — `space.js` — and exposes all server management, configuration, and state-management operations through a consistent `node space <command>` interface. Commands are discovered dynamically: every `.js` file inside the `commands/` directory is treated as a command module, so the command set reflects exactly what is present on disk. There are no hidden built-ins beyond the two flag aliases `--help` and `--version`.
@@ -33,10 +33,10 @@ Two flag aliases are handled before command dispatch:
 Space Agent groups its commands into two families based on what they affect.
 
 <CardGroup cols={2}>
-  <Card title="Operational" icon="terminal">
+  <Card title="Operational" icon="terminal" href="cli/serve-and-supervise">
     Control or inspect the local runtime: `serve`, `supervise`, `help`, `get`, `set`, `version`, `update`
   </Card>
-  <Card title="State Management" icon="database">
+  <Card title="State Management" icon="database" href="cli/user-and-group">
     Edit layered runtime data under the logical app tree: `user`, `group`
   </Card>
 </CardGroup>

@@ -1,7 +1,7 @@
 ---
 title: "node space serve and supervise: Running the Server"
 sidebarTitle: "Serve & Supervise"
-description: "How to start the Space Agent server with serve, run it behind a zero-downtime production supervisor, and update the source checkout from a configured Git repository."
+description: "How to start the Space Agent server with serve, run it under a zero-downtime production supervisor, and update the source checkout from a Git repository."
 ---
 
 Space Agent provides three commands for running the server: `serve` starts a direct Node process, `supervise` wraps it with a production-ready reverse-proxy that handles zero-downtime updates and crash restarts, and `update` pulls the latest source from the configured Git repository. For local development `serve` is enough; for long-running production source checkouts `supervise` is the recommended entry point.
